@@ -1,6 +1,8 @@
 // Raibbit AI 爆款流水线 · 服务端
 // 无框架、无构建步骤：node index.mjs
 import { createServer } from "node:http";
+import { gzip } from "node:zlib";
+import { promisify } from "node:util";
 import { createReadStream } from "node:fs";
 import { stat, readFile } from "node:fs/promises";
 import { join, dirname, extname } from "node:path";
@@ -51,6 +53,8 @@ async function requireAdmin(req) {
 
 
 /* ---------------------------------------------------------------- 工具 */
+const gzipAsync = promisify(gzip);
+
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(status, {
@@ -465,6 +469,20 @@ async function route(req, res, url) {
   if ((p === "/" || p === "/index.html") && method === "GET") {
     try {
       const buf = await readFile(WEB_FILE);
+      // 单文件前端有 900 多 KB：支持 gzip 后能压到四分之一左右，
+      // 走慢速链路（比如 SSH 隧道）时这是能不能加载完的关键
+      const acceptsGzip = /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""));
+      if (acceptsGzip) {
+        const gz = await gzipAsync(buf);
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-encoding": "gzip",
+          "content-length": gz.length,
+          "cache-control": "no-store",
+          vary: "Accept-Encoding"
+        });
+        return res.end(gz);
+      }
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-length": buf.length, "cache-control": "no-store" });
       return res.end(buf);
     } catch (e) {
