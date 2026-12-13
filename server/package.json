@@ -1,0 +1,14 @@
+{
+  "name": "raibbit-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Raibbit AI 爆款流水线 · 服务端（资产库 / 工程 / pi Agent）",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "typebox": "^1.3.27"
+  }
+}

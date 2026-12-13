@@ -1,0 +1,589 @@
+[
+  {
+    "id": "stat-card",
+    "name": "数据卡",
+    "desc": "一个关键数字滚动放大，配一句结论和进度条。适合「一个数字说明一件事」的分幕。",
+    "sample": {
+      "kicker": "关键数据",
+      "value": 73,
+      "decimals": 0,
+      "unit": "%",
+      "label": "在这里写一句结论，说清这个数字意味着什么",
+      "bar": 73,
+      "note": "Nature, 2025",
+      "accent": "pine",
+      "text": ""
+    },
+    "props": [
+      {
+        "key": "kicker",
+        "label": "引导词",
+        "type": "text",
+        "placeholder": "数字前面的一句短语（可空）",
+        "maxLen": 18
+      },
+      {
+        "key": "value",
+        "label": "数字",
+        "type": "number",
+        "placeholder": "73",
+        "either": "main"
+      },
+      {
+        "key": "decimals",
+        "label": "小数位",
+        "type": "number",
+        "default": 0,
+        "min": 0,
+        "max": 2
+      },
+      {
+        "key": "unit",
+        "label": "单位",
+        "type": "text",
+        "placeholder": "% / 倍 / 岁（可空）",
+        "maxLen": 6
+      },
+      {
+        "key": "label",
+        "label": "结论",
+        "type": "textarea",
+        "placeholder": "一句话说清这个数字意味着什么（40 字内）",
+        "maxLen": 40,
+        "required": true
+      },
+      {
+        "key": "bar",
+        "label": "进度条",
+        "type": "number",
+        "placeholder": "0-100，留空不显示",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "note",
+        "label": "出处",
+        "type": "text",
+        "placeholder": "例：Nature, 2025（可空）",
+        "maxLen": 30
+      },
+      {
+        "key": "accent",
+        "label": "数字颜色",
+        "type": "select",
+        "options": [
+          [
+            "pine",
+            "墨绿"
+          ],
+          [
+            "crimson",
+            "朱红"
+          ]
+        ],
+        "default": "pine"
+      },
+      {
+        "key": "text",
+        "label": "非数字主文案",
+        "type": "text",
+        "placeholder": "没有数字时改显示这句话（10 字内）",
+        "maxLen": 10,
+        "either": "main"
+      }
+    ]
+  },
+  {
+    "id": "bullet-list",
+    "name": "要点卡",
+    "desc": "一句标题，最多四条要点逐条入场。适合「几个要点并列」的分幕。",
+    "sample": {
+      "title": "三个要点",
+      "items": "第一条：结论先说\n第二条：给出依据\n第三条：说清边界",
+      "note": "Nature, 2025"
+    },
+    "props": [
+      {
+        "key": "title",
+        "label": "标题",
+        "type": "text",
+        "placeholder": "例：为什么值得注意（可空）",
+        "maxLen": 16
+      },
+      {
+        "key": "items",
+        "label": "要点（每行一条，最多 4 条）",
+        "type": "textarea",
+        "placeholder": "第一条\n第二条\n第三条",
+        "maxLen": 240,
+        "required": true
+      },
+      {
+        "key": "note",
+        "label": "出处",
+        "type": "text",
+        "placeholder": "例：Nature, 2025（可空）",
+        "maxLen": 30
+      }
+    ]
+  },
+  {
+    "id": "versus",
+    "name": "对比卡",
+    "desc": "左右两张卡片对照，中间一枚 VS。适合「A 对 B」「之前 / 之后」的分幕。",
+    "sample": {
+      "title": "两组对照",
+      "leftTitle": "对照组",
+      "leftValue": "45",
+      "leftNote": "一句话说明这一组",
+      "rightTitle": "实验组",
+      "rightValue": "12",
+      "rightNote": "一句话说明这一组"
+    },
+    "props": [
+      {
+        "key": "title",
+        "label": "标题（可空）",
+        "type": "text",
+        "placeholder": "例：两组对照",
+        "maxLen": 18
+      },
+      {
+        "key": "leftTitle",
+        "label": "左·名称",
+        "type": "text",
+        "placeholder": "对照组",
+        "maxLen": 10,
+        "either": "left"
+      },
+      {
+        "key": "leftValue",
+        "label": "左·数值",
+        "type": "text",
+        "placeholder": "45（纯数字会滚动计数）",
+        "maxLen": 12,
+        "either": "left"
+      },
+      {
+        "key": "leftNote",
+        "label": "左·说明",
+        "type": "text",
+        "placeholder": "一句话说明这一组（可空）",
+        "maxLen": 26
+      },
+      {
+        "key": "rightTitle",
+        "label": "右·名称",
+        "type": "text",
+        "placeholder": "实验组",
+        "maxLen": 10,
+        "either": "right"
+      },
+      {
+        "key": "rightValue",
+        "label": "右·数值",
+        "type": "text",
+        "placeholder": "12",
+        "maxLen": 12,
+        "either": "right"
+      },
+      {
+        "key": "rightNote",
+        "label": "右·说明",
+        "type": "text",
+        "placeholder": "一句话说明这一组（可空）",
+        "maxLen": 26
+      }
+    ]
+  },
+  {
+    "id": "steps",
+    "name": "流程卡",
+    "desc": "一条横线上依次亮起的节点，每个节点下配一句话。适合「分几步 / 几个阶段」的分幕。",
+    "sample": {
+      "title": "三个阶段",
+      "steps": "起步：先做小样本\n验证：重复实验\n推广：扩大范围",
+      "note": "Nature, 2025"
+    },
+    "props": [
+      {
+        "key": "title",
+        "label": "标题（可空）",
+        "type": "text",
+        "placeholder": "例：三个阶段",
+        "maxLen": 16
+      },
+      {
+        "key": "steps",
+        "label": "步骤（每行一步，2-4 步）",
+        "type": "textarea",
+        "placeholder": "起步：先做小样本\n验证：重复实验\n推广：扩大范围",
+        "maxLen": 160,
+        "required": true
+      },
+      {
+        "key": "note",
+        "label": "出处",
+        "type": "text",
+        "placeholder": "例：Nature, 2025（可空）",
+        "maxLen": 30
+      }
+    ]
+  },
+  {
+    "id": "dash-metric",
+    "name": "深色·数据仪表盘",
+    "desc": "深色科研面板：大数字滚动 + 结论 + 进度 + 右侧数据表。适合关键数字分幕。",
+    "sample": {
+      "kicker": "关键数据",
+      "value": 365,
+      "decimals": 0,
+      "unit": "天",
+      "label": "随访观察满一年，结果仍在确认",
+      "bar": 72,
+      "note": "Nature, 2025",
+      "rows": "样本:69例\n阶段:临床前\n来源:论文",
+      "accent": "pine",
+      "stamp": "概念验证",
+      "disclaimer": "本文为科技前沿资讯科普，不构成医疗建议"
+    },
+    "props": [
+      {
+        "key": "kicker",
+        "label": "引导词",
+        "type": "text",
+        "maxLen": 18
+      },
+      {
+        "key": "value",
+        "label": "数字",
+        "type": "number",
+        "either": "main"
+      },
+      {
+        "key": "decimals",
+        "label": "小数位",
+        "type": "number",
+        "default": 0,
+        "min": 0,
+        "max": 2
+      },
+      {
+        "key": "unit",
+        "label": "单位",
+        "type": "text",
+        "maxLen": 6
+      },
+      {
+        "key": "label",
+        "label": "结论",
+        "type": "textarea",
+        "maxLen": 40,
+        "required": true
+      },
+      {
+        "key": "bar",
+        "label": "进度条",
+        "type": "number",
+        "min": 0,
+        "max": 100
+      },
+      {
+        "key": "note",
+        "label": "出处",
+        "type": "text",
+        "maxLen": 30
+      },
+      {
+        "key": "rows",
+        "label": "侧栏数据(每行 名称:值)",
+        "type": "textarea",
+        "maxLen": 160
+      },
+      {
+        "key": "accent",
+        "label": "数字色",
+        "type": "select",
+        "options": [
+          [
+            "pine",
+            "白"
+          ],
+          [
+            "crimson",
+            "朱红"
+          ]
+        ],
+        "default": "pine"
+      },
+      {
+        "key": "stamp",
+        "label": "印章标签",
+        "type": "text",
+        "placeholder": "如 未获批 / 概念验证 / 动物实验（可空）",
+        "maxLen": 8
+      },
+      {
+        "key": "disclaimer",
+        "label": "声明条",
+        "type": "text",
+        "placeholder": "本文为科技前沿资讯科普，不构成医疗建议",
+        "maxLen": 60
+      }
+    ]
+  },
+  {
+    "id": "dash-compare",
+    "name": "深色·对照面板",
+    "desc": "深色双栏对照卡逐栏滑入，中间 VS。适合 A/B、有创无创、概念与现实。",
+    "sample": {
+      "title": "两组对照",
+      "leftTitle": "对照组",
+      "leftValue": "3 项",
+      "leftNote": "仅动物实验",
+      "rightTitle": "实验组",
+      "rightValue": "1 项",
+      "rightNote": "已进入临床",
+      "note": "Nature, 2025",
+      "stamp": "概念验证",
+      "disclaimer": "本文为科技前沿资讯科普，不构成医疗建议"
+    },
+    "props": [
+      {
+        "key": "title",
+        "label": "标题",
+        "type": "text",
+        "maxLen": 18
+      },
+      {
+        "key": "leftTitle",
+        "label": "左·名称",
+        "type": "text",
+        "maxLen": 10,
+        "either": "left"
+      },
+      {
+        "key": "leftValue",
+        "label": "左·数值",
+        "type": "text",
+        "maxLen": 12,
+        "either": "left"
+      },
+      {
+        "key": "leftNote",
+        "label": "左·说明",
+        "type": "text",
+        "maxLen": 26
+      },
+      {
+        "key": "rightTitle",
+        "label": "右·名称",
+        "type": "text",
+        "maxLen": 10,
+        "either": "right"
+      },
+      {
+        "key": "rightValue",
+        "label": "右·数值",
+        "type": "text",
+        "maxLen": 12,
+        "either": "right"
+      },
+      {
+        "key": "rightNote",
+        "label": "右·说明",
+        "type": "text",
+        "maxLen": 26
+      },
+      {
+        "key": "note",
+        "label": "出处",
+        "type": "text",
+        "maxLen": 30
+      },
+      {
+        "key": "stamp",
+        "label": "印章标签",
+        "type": "text",
+        "placeholder": "如 未获批 / 概念验证 / 动物实验（可空）",
+        "maxLen": 8
+      },
+      {
+        "key": "disclaimer",
+        "label": "声明条",
+        "type": "text",
+        "placeholder": "本文为科技前沿资讯科普，不构成医疗建议",
+        "maxLen": 60
+      }
+    ]
+  },
+  {
+    "id": "dash-flow",
+    "name": "深色·流程面板",
+    "desc": "深色时间线：节点依次点亮 + 每步说明。适合阶段、路径、时间跨度。",
+    "sample": {
+      "title": "三个阶段",
+      "steps": "起步:小样本验证\n重复:扩大样本\n推广:多中心试验",
+      "note": "Nature, 2025",
+      "stamp": "概念验证",
+      "disclaimer": "本文为科技前沿资讯科普，不构成医疗建议"
+    },
+    "props": [
+      {
+        "key": "title",
+        "label": "标题",
+        "type": "text",
+        "maxLen": 16
+      },
+      {
+        "key": "steps",
+        "label": "步骤(每行 名称:说明,2-4步)",
+        "type": "textarea",
+        "maxLen": 160,
+        "required": true
+      },
+      {
+        "key": "note",
+        "label": "出处",
+        "type": "text",
+        "maxLen": 30
+      },
+      {
+        "key": "stamp",
+        "label": "印章标签",
+        "type": "text",
+        "placeholder": "如 未获批 / 概念验证 / 动物实验（可空）",
+        "maxLen": 8
+      },
+      {
+        "key": "disclaimer",
+        "label": "声明条",
+        "type": "text",
+        "placeholder": "本文为科技前沿资讯科普，不构成医疗建议",
+        "maxLen": 60
+      }
+    ]
+  },
+  {
+    "id": "dash-chart",
+    "name": "深色·图表面板",
+    "desc": "深色折线趋势 + 柱形对照 + 数据点逐项入场。适合变化趋势、分组对比。",
+    "sample": {
+      "title": "关键趋势",
+      "values": "82,74,88,61,45,52,30",
+      "bars": "70,42,88,55",
+      "label": "趋势说明：数字须来自原文",
+      "note": "Nature, 2025",
+      "stamp": "概念验证",
+      "disclaimer": "本文为科技前沿资讯科普，不构成医疗建议"
+    },
+    "props": [
+      {
+        "key": "title",
+        "label": "标题",
+        "type": "text",
+        "maxLen": 16
+      },
+      {
+        "key": "values",
+        "label": "折线数值(逗号分隔0-100)",
+        "type": "text",
+        "maxLen": 120
+      },
+      {
+        "key": "bars",
+        "label": "柱形数值(逗号分隔0-100)",
+        "type": "text",
+        "maxLen": 80
+      },
+      {
+        "key": "label",
+        "label": "结论",
+        "type": "textarea",
+        "maxLen": 40
+      },
+      {
+        "key": "note",
+        "label": "出处",
+        "type": "text",
+        "maxLen": 30
+      },
+      {
+        "key": "stamp",
+        "label": "印章标签",
+        "type": "text",
+        "placeholder": "如 未获批 / 概念验证 / 动物实验（可空）",
+        "maxLen": 8
+      },
+      {
+        "key": "disclaimer",
+        "label": "声明条",
+        "type": "text",
+        "placeholder": "本文为科技前沿资讯科普，不构成医疗建议",
+        "maxLen": 60
+      }
+    ]
+  },
+  {
+    "id": "dash-table",
+    "name": "深色·数据表格",
+    "desc": "深色数据表逐行显现，关键行朱红高亮。适合多项事实、参数、对照清单。",
+    "sample": {
+      "title": "关键数据",
+      "headers": "项目,数值,说明",
+      "rows": "样本量|69例|已入组\n随访|365天|观察期\n阶段|临床前|未获批",
+      "highlight": 2,
+      "note": "Nature, 2025",
+      "stamp": "概念验证",
+      "disclaimer": "本文为科技前沿资讯科普，不构成医疗建议"
+    },
+    "props": [
+      {
+        "key": "title",
+        "label": "标题",
+        "type": "text",
+        "maxLen": 16
+      },
+      {
+        "key": "headers",
+        "label": "表头(逗号分隔)",
+        "type": "text",
+        "maxLen": 60
+      },
+      {
+        "key": "rows",
+        "label": "数据行(每行 列|列|列)",
+        "type": "textarea",
+        "maxLen": 240,
+        "required": true
+      },
+      {
+        "key": "highlight",
+        "label": "高亮行号(从1)",
+        "type": "number",
+        "min": 0,
+        "max": 6
+      },
+      {
+        "key": "note",
+        "label": "出处",
+        "type": "text",
+        "maxLen": 30
+      },
+      {
+        "key": "stamp",
+        "label": "印章标签",
+        "type": "text",
+        "placeholder": "如 未获批 / 概念验证 / 动物实验（可空）",
+        "maxLen": 8
+      },
+      {
+        "key": "disclaimer",
+        "label": "声明条",
+        "type": "text",
+        "placeholder": "本文为科技前沿资讯科普，不构成医疗建议",
+        "maxLen": 60
+      }
+    ]
+  }
+]

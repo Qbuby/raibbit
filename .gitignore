@@ -1,0 +1,36 @@
+# 运行时数据（换机器重新跑即可，不入库）
+server/data/
+
+# 构建产物
+dist/
+
+# 依赖
+node_modules/
+
+# 日志与临时文件
+*.log
+server.log.old
+*.tmp
+.tk_*
+.ra
+.rb
+.re
+.r7
+.skill-resp.json
+.music-*.json
+
+# 本地分析/测试产物
+ref-videos/
+gui-test-screenshots/
+raea-probe/
+tmp-frames/
+compare/
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 早期 raea 试验产物（运行时与当前 server/anim 流程都不引用，含旧工作区绝对路径）
+server/raea/

@@ -1,0 +1,24 @@
+              <!-- 代码动画（raea）：选模板 → 按本幕文案预填参数 → 渲染成 MP4 放进本幕的轮播视窗 -->
+              <div class="ra-box" id="raBox">
+                <button type="button" class="ra-head" id="raToggle" aria-expanded="false" aria-controls="raBody">
+                  <span class="ra-head-ttl">代码动画</span>
+                  <span class="ra-head-sub" id="raHeadSub">用这一幕的文案生成一段会动的信息卡</span>
+                  <span class="ra-head-state" id="raHeadState"></span>
+                  <span class="ra-caret" aria-hidden="true"></span>
+                </button>
+                <div class="ra-body" id="raBody" hidden>
+                  <div class="ra-gallery" id="raTemplates"><div class="ra-empty">正在读取模板…</div></div>
+                  <div class="ra-desc-row">
+                    <p class="ra-desc" id="raDesc"></p>
+                    <button type="button" class="ra-link" id="raSample">填入示例</button>
+                  </div>
+                  <div class="ra-props" id="raProps"></div>
+                  <div class="ra-foot">
+                    <button type="button" class="btn btn-xs btn-gold" id="raRender">生成并放入本幕</button>
+                    <button type="button" class="btn btn-xs" id="raCancel" hidden>取消</button>
+                    <span class="ra-meta" id="raMeta"></span>
+                  </div>
+                  <div class="ra-bar" id="raBar" hidden><i></i></div>
+                  <div class="ra-msg" id="raMsg" hidden></div>
+                </div>
+              </div>

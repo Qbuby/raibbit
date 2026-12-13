@@ -1,0 +1,17 @@
+          <!-- ==================== 开源配乐库（Wikimedia Commons） ==================== -->
+          <div class="card" id="muCard">
+            <div class="card-hd">
+              <span class="card-ttl">开源配乐库 · Wikimedia Commons</span>
+              <span class="badge pine">CC0 / CC BY · 署名随工程保存</span>
+            </div>
+            <div class="cw-note">搜到的曲子点「导入」会下载并用 ffmpeg 转成 m4a 存到服务端（同源，不污染导出画布）。设为本幕配乐后，走和人声闪避、导出混音同一条链路。</div>
+            <div id="cwMusicCurrent" class="mu-current"><span class="mu-dim">未选择配乐 · 当前用合成钢琴/弦乐</span></div>
+            <div class="flex-row">
+              <input id="cwMusicQuery" class="inp" placeholder="关键词：ambient piano / cinematic / 钢琴" style="flex:1;" />
+              <button type="button" class="btn btn-gold btn-xs" data-mu="search">搜曲</button>
+            </div>
+            <div id="cwMusicMsg" class="mu-msg" hidden></div>
+            <div id="cwMusicResults" class="mu-list"></div>
+            <div class="mu-subttl">已入库的配乐</div>
+            <div id="cwMusicList" class="mu-list"></div>
+          </div>

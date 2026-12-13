@@ -1,0 +1,2096 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI生命科学 &amp; 脑机接口 · 全球爆料雷达工坊 v3 (AI主编淘金版)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei"', 'system-ui', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace']
+          },
+          colors: {
+            obsidian: '#090f0e',
+            panel: '#101918',
+            card: '#152220',
+            line: '#243835',
+            gold: '#e0b765',
+            emeraldHi: '#42d6b6'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #263c38; border-radius: 999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #385852; }
+    @keyframes pulseSoft { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+    .animate-pulse-soft { animation: pulseSoft 1.4s ease-in-out infinite; }
+    input[type="date"]::-webkit-calendar-picker-indicator {
+      filter: invert(0.85) sepia(0.25) saturate(2.5) hue-rotate(5deg);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="bg-obsidian text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-gold/30 selection:text-amber-200">
+
+  <!-- 全局 Toast 提示栈（置于所有弹窗之上） -->
+  <div id="toastStack" class="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none max-w-[92vw]"></div>
+
+  <!-- ==================== 顶部品牌导航栏 ==================== -->
+  <header class="sticky top-0 z-30 bg-panel/95 backdrop-blur-md border-b border-line">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-200 via-gold to-emerald-700 p-[1.5px] shrink-0 shadow-lg shadow-emerald-950/60">
+          <div class="w-full h-full rounded-[10px] bg-obsidian flex items-center justify-center text-gold font-extrabold text-base">
+            雷
+          </div>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
+              AI 生命科学 &amp; 脑机接口 · 全球爆料雷达 v3
+            </h1>
+            <span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-gold/15 text-gold border border-gold/40">
+              严格去噪 + AI 主编一键淘金
+            </span>
+          </div>
+          <p class="text-[11px] sm:text-xs text-slate-400 truncate">
+            先砍掉 B2B 药企公关水文与无关杂讯，再由大模型按四条铁律从全网情报中精挑 S/A 级真爆款
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnImportMd" type="button" class="px-3 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-xs font-semibold text-sky-300 transition" title="导入之前导出的 Markdown 列表，直接交给 AI 主编重新淘金">
+          📂 导入MD复筛
+        </button>
+        <input id="inpImportMdFile" type="file" accept=".md,.txt,text/markdown,text/plain" hidden />
+        <button id="btnCustomRss" type="button" class="px-3 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-xs font-semibold text-amber-200 transition">
+          ➕ 自定义 RSS (<span id="cntCustomRss">0</span>)
+        </button>
+        <button id="btnLlmSettings" type="button" class="px-3 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-xs font-semibold text-emeraldHi transition flex items-center gap-1.5">
+          <span>⚙️ 大模型配置</span>
+          <span id="llmStatusDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        </button>
+        <button id="btnExportMd" type="button" class="px-3 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-xs font-semibold text-gold transition disabled:opacity-40" disabled>
+          📥 导出当前列表
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== 主体内容容器 ==================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex flex-col gap-5">
+
+    <!-- 1. 检索与信源矩阵控制台 -->
+    <section class="bg-panel border border-line rounded-2xl p-4 sm:p-5 shadow-xl shadow-black/40 flex flex-col gap-4">
+      <!-- 第一行：赛道 + 日期 + 抓料主按钮 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+        <div class="lg:col-span-4 flex flex-col gap-1.5">
+          <label class="text-xs font-bold text-slate-400">1. 选择监测赛道</label>
+          <div class="grid grid-cols-3 gap-1.5 bg-obsidian p-1 rounded-xl border border-line">
+            <button type="button" data-topic="both" class="topic-btn px-2 py-2 rounded-lg text-xs font-bold transition bg-gold/20 text-gold border border-gold/50">
+              🔥 双赛道融合
+            </button>
+            <button type="button" data-topic="bci" class="topic-btn px-2 py-2 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white border border-transparent">
+              🧠 脑机接口
+            </button>
+            <button type="button" data-topic="aibio" class="topic-btn px-2 py-2 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white border border-transparent">
+              🧬 AI生命科学
+            </button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label class="text-xs font-bold text-slate-400">2. 指定爆料时间范围</label>
+            <div class="flex items-center gap-1">
+              <button type="button" data-days="3" class="day-preset px-2 py-0.5 rounded-md bg-card hover:bg-slate-800 border border-line text-[10px] font-bold text-slate-300">近3天</button>
+              <button type="button" data-days="7" class="day-preset px-2 py-0.5 rounded-md bg-gold/20 border border-gold/50 text-[10px] font-bold text-gold">近7天</button>
+              <button type="button" data-days="14" class="day-preset px-2 py-0.5 rounded-md bg-card hover:bg-slate-800 border border-line text-[10px] font-bold text-slate-300">近14天</button>
+              <button type="button" data-days="30" class="day-preset px-2 py-0.5 rounded-md bg-card hover:bg-slate-800 border border-line text-[10px] font-bold text-slate-300">近30天</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <input id="inpStartDate" type="date" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs font-mono text-white focus:outline-none focus:border-gold" />
+            <input id="inpEndDate" type="date" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs font-mono text-white focus:outline-none focus:border-gold" />
+          </div>
+        </div>
+
+        <div class="lg:col-span-3 flex gap-2">
+          <button id="btnScan" type="button" class="flex-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 via-gold to-emeraldHi text-obsidian font-extrabold text-sm shadow-lg shadow-amber-900/25 hover:brightness-105 active:scale-[0.99] transition flex items-center justify-center gap-2 disabled:opacity-60">
+            <span id="scanSpinner" class="hidden w-4 h-4 border-2 border-obsidian border-t-transparent rounded-full animate-spin"></span>
+            <span id="scanBtnText">🚀 第一步：多源抓取</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 第二行：关键词 + 信源模式 + 过滤开关 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 pt-3 border-t border-line/70 items-center">
+        <div class="lg:col-span-4 flex flex-col gap-1">
+          <label class="text-[11px] font-semibold text-slate-400">追加精准关键词（可选，留空按高传播词库全网撒网）</label>
+          <input id="inpCustomKw" type="text" placeholder="如：Neuralink / Wegovy / pig kidney / 医保 / 猪肾" class="w-full px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white placeholder-slate-500 focus:outline-none focus:border-gold" />
+        </div>
+
+        <div class="lg:col-span-5 flex flex-col gap-1">
+          <label class="text-[11px] font-semibold text-slate-400">信源方案（默认已关闭枯燥临床表与学术库，专抓高传播新闻与热议）</label>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-preset="viral" class="src-preset px-2.5 py-1.5 rounded-lg bg-gold/20 border border-gold/50 text-gold text-[11px] font-bold">🔥 爆款发现(高故事性)</button>
+            <button type="button" data-preset="cn" class="src-preset px-2.5 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-slate-300 text-[11px] font-bold">🇨🇳 中文+本土热点</button>
+            <button type="button" data-preset="evidence" class="src-preset px-2.5 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-slate-300 text-[11px] font-bold">🔬 临床与顶刊深挖</button>
+            <button type="button" data-preset="all" class="src-preset px-2.5 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-slate-300 text-[11px] font-bold">🌐 全开</button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-3 flex flex-wrap gap-2 lg:justify-end">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-400/35" title="自动剔除 B2B 药企公关通稿、大象化石/气象等无关杂讯">
+            <input id="chkStrictFilter" type="checkbox" checked class="accent-amber-400 w-3.5 h-3.5" />
+            <span class="text-[11px] font-bold text-amber-200">严滤水文/B2B</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer select-none px-2.5 py-1.5 rounded-xl bg-emeraldHi/10 border border-emeraldHi/35">
+            <input id="chkAutoCurate" type="checkbox" checked class="accent-emerald-400 w-3.5 h-3.5" />
+            <span class="text-[11px] font-bold text-emeraldHi">抓完自动AI淘金</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 第三行：四大信源阵营（高故事密度 vs 查证深挖清晰分离） -->
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2.5 pt-2 border-t border-line/60">
+        <!-- 阵营 A：高叙事硬科技与深度调查媒体（最出爆款！） -->
+        <div class="p-3 rounded-xl bg-obsidian/80 border border-gold/30 flex flex-col gap-2">
+          <div class="text-[11px] font-extrabold text-gold flex items-center justify-between">
+            <span>🔥 阵营A · 深度调查与硬科技</span>
+            <span class="text-[10px] font-mono text-gold/80">出料最炸</span>
+          </div>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-200">
+            <input id="srcDeepTech" type="checkbox" checked class="src-chk accent-amber-400" data-grp="viral" />
+            <span>⚡ WIRED / MIT Tech Review / Ars</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-200">
+            <input id="srcTechMedia" type="checkbox" checked class="src-chk accent-amber-400" data-grp="viral" />
+            <span>🚀 TechCrunch / MIT News / Nature</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-200">
+            <input id="srcBioMedia" type="checkbox" checked class="src-chk accent-amber-400" data-grp="viral" />
+            <span>💊 STAT / FierceBiotech / The Scientist</span>
+          </label>
+        </div>
+
+        <!-- 阵营 B：硅谷社媒与热搜争议（高反差、有讨论度） -->
+        <div class="p-3 rounded-xl bg-obsidian/80 border border-emeraldHi/30 flex flex-col gap-2">
+          <div class="text-[11px] font-extrabold text-emeraldHi flex items-center justify-between">
+            <span>⚡ 阵营B · 硅谷社区与中英热搜</span>
+            <span class="text-[10px] font-mono text-emeraldHi/80">自带反差</span>
+          </div>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-200">
+            <input id="srcHn" type="checkbox" checked class="src-chk accent-emerald-400" data-grp="viral" />
+            <span>🔥 Hacker News 硅谷极客热议</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-200">
+            <input id="srcCnNews" type="checkbox" checked class="src-chk accent-emerald-400" data-grp="viral cn" />
+            <span>🇨🇳 中文一手（36氪/IT之家/中文热搜）</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-200">
+            <input id="srcEnNews" type="checkbox" checked class="src-chk accent-emerald-400" data-grp="viral" />
+            <span>🌍 GDELT 2.0 + Google News 英文突发</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-200">
+            <input id="srcReddit" type="checkbox" checked class="src-chk accent-emerald-400" data-grp="viral" />
+            <span>👽 Reddit (r/longevity + BCI + singularity)</span>
+          </label>
+        </div>
+
+        <!-- 阵营 C：前沿科普与长寿垂直（已加单源限流防刷屏） -->
+        <div class="p-3 rounded-xl bg-obsidian/80 border border-line flex flex-col gap-2">
+          <div class="text-[11px] font-extrabold text-sky-300 flex items-center justify-between">
+            <span>🧪 阵营C · 脑科学与抗衰垂直</span>
+            <span class="text-[10px] font-mono text-slate-500">已限流防刷屏</span>
+          </div>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-300">
+            <input id="srcSciDaily" type="checkbox" checked class="src-chk accent-sky-400" data-grp="viral" />
+            <span>🧠 ScienceDaily 脑科学奇观</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-300">
+            <input id="srcLongevity" type="checkbox" class="src-chk accent-sky-400" data-grp="evidence" />
+            <span>⏳ Longevity.Tech（默认关闭防B2B刷屏）</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-300">
+            <input id="srcNeuroNews" type="checkbox" checked class="src-chk accent-sky-400" data-grp="viral" />
+            <span>⚡ Neuroscience News 前沿脑神经</span>
+          </label>
+        </div>
+
+        <!-- 阵营 D：查证铁证库（默认关闭，需要核查NCT/论文DOI时再勾选） -->
+        <div class="p-3 rounded-xl bg-obsidian/80 border border-line flex flex-col gap-2">
+          <div class="text-[11px] font-extrabold text-purple-300 flex items-center justify-between">
+            <span>🔬 阵营D · 临床与学术查证库</span>
+            <span class="text-[10px] font-mono text-slate-500">查证按需开启</span>
+          </div>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-400">
+            <input id="srcCtGov" type="checkbox" class="src-chk accent-purple-400" data-grp="evidence" />
+            <span>🩺 ClinicalTrials.gov（纯NCT注册表）</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-400">
+            <input id="srcEpmc" type="checkbox" class="src-chk accent-purple-400" data-grp="evidence" />
+            <span>📖 Europe PMC (Nature/Science/Cell)</span>
+          </label>
+          <label class="flex items-center gap-2 text-xs cursor-pointer hover:text-white text-slate-400">
+            <input id="srcBiorxiv" type="checkbox" class="src-chk accent-purple-400" data-grp="evidence" />
+            <span>🧬 bioRxiv / medRxiv 预印本</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 实时抓取源状态指示条 -->
+      <div id="sourceStatusBar" class="hidden flex-wrap items-center gap-1.5 pt-2 border-t border-line/60 text-[11px]"></div>
+    </section>
+
+    <!-- 2. 核心王炸区：AI 主编一键淘金横幅 -->
+    <section class="bg-gradient-to-r from-amber-950/50 via-panel to-emerald-950/50 border border-gold/50 rounded-2xl p-4 shadow-xl flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-start gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-gold/20 border border-gold/50 flex items-center justify-center text-xl shrink-0">🧠</div>
+          <div class="min-w-0">
+            <h2 class="text-sm sm:text-base font-extrabold text-amber-200">
+              第二步：AI 主编一键淘金（把 60 条原始资讯精炼成 8–12 条真爆款）
+            </h2>
+            <p class="text-xs text-slate-300 mt-0.5">
+              正则关键词永远分不清「诺华 CAR-T 致死 / 腾讯减肥药 1/10 剂量」和「枯燥药企并购通稿」。点右侧按钮，让你的大模型按<strong>四条爆款铁律</strong>枪毙水文、直接输出 S/A 级精选榜、真反差与自然中文接梗！
+            </p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          <button id="btnAiCurate" type="button" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-gold via-amber-300 to-emeraldHi text-obsidian font-extrabold text-xs sm:text-sm shadow-lg hover:brightness-105 active:scale-[0.99] transition disabled:opacity-45" disabled>
+            🧠 AI 主编一键淘金 (精选Top 10)
+          </button>
+        </div>
+      </div>
+      <!-- AI 淘金实时流式进度条 -->
+      <div id="aiCurateStatusBox" class="hidden p-3 rounded-xl bg-obsidian/90 border border-emeraldHi/40 text-xs text-emerald-100 leading-relaxed"></div>
+    </section>
+
+    <!-- 3. 视图切换与筛选栏 -->
+    <section class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 flex-wrap">
+        <button type="button" data-filter="curated" class="flt-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-card text-slate-300 border border-line hover:border-gold transition">
+          🏆 AI 主编精选榜 (<span id="cntCurated">0</span>)
+        </button>
+        <button type="button" data-filter="all" class="flt-btn px-3 py-1.5 rounded-full text-xs font-bold bg-gold/20 text-gold border border-gold/50 transition">
+          📋 全部去噪情报 (<span id="cntAll">0</span>)
+        </button>
+        <button type="button" data-filter="high" class="flt-btn px-3 py-1.5 rounded-full text-xs font-bold bg-card text-slate-300 border border-line hover:border-slate-500 transition">
+          🔥 高潜候选 ≥65分 (<span id="cntHigh">0</span>)
+        </button>
+        <button type="button" data-filter="b2b_hidden" class="flt-btn px-3 py-1.5 rounded-full text-xs font-bold bg-card text-slate-400 border border-line hover:border-slate-500 transition">
+          🗑️ 被降权B2B/通稿 (<span id="cntB2b">0</span>)
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btnTranslateAll" type="button" class="px-3 py-1.5 rounded-lg bg-emeraldHi/15 hover:bg-emeraldHi/25 border border-emeraldHi/40 text-emeraldHi text-xs font-bold transition disabled:opacity-40" disabled>
+          🌐 翻译前 12 条
+        </button>
+        <select id="selSort" class="px-3 py-1.5 rounded-lg bg-card border border-line text-xs font-semibold text-slate-200 focus:outline-none focus:border-gold">
+          <option value="score">🔥 按爆款潜力排序</option>
+          <option value="date">🕒 按发布时间排序</option>
+        </select>
+        <button id="btnLoadDemo" type="button" class="px-3 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-xs font-semibold text-slate-300 transition">
+          🧪 载入 S 级示范样例
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. 情报卡片流展示区 -->
+    <section id="resultsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></section>
+  </main>
+
+  <!-- ==================== 弹窗 1：自定义 RSS 扩展管理器 ==================== -->
+  <div id="modalCustomRss" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-panel border border-gold/50 rounded-2xl max-w-xl w-full max-h-[88vh] overflow-y-auto p-5 sm:p-6 shadow-2xl flex flex-col gap-4">
+      <div class="flex items-center justify-between border-b border-line pb-3">
+        <h3 class="text-base font-extrabold text-gold">➕ 自定义追加公开 RSS / RSSHub 爆料源</h3>
+        <button type="button" data-close="modalCustomRss" class="px-2.5 py-1 rounded-lg bg-card hover:bg-slate-800 text-xs font-bold text-slate-300">✕</button>
+      </div>
+      <p class="text-xs text-slate-400 leading-relaxed">
+        添加你喜欢的科技大报、播客或自建 RSSHub 链接，每次抓料都会自动并发拉取并进入 AI 主编淘金池。
+      </p>
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <input id="inpRssName" type="text" placeholder="信源名称（如：New Scientist）" class="sm:col-span-4 px-3 py-2 rounded-xl bg-obsidian border border-line text-xs text-white focus:outline-none focus:border-gold" />
+        <input id="inpRssUrl" type="url" placeholder="https://..." class="sm:col-span-6 px-3 py-2 rounded-xl bg-obsidian border border-line text-xs font-mono text-white focus:outline-none focus:border-gold" />
+        <button id="btnAddRss" type="button" class="sm:col-span-2 px-3 py-2 rounded-xl bg-gold text-obsidian text-xs font-extrabold hover:brightness-105">添加</button>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <span class="text-[11px] font-bold text-slate-400">一键追加高故事性精选 RSS：</span>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" class="quick-rss px-2.5 py-1 rounded-lg bg-card hover:bg-slate-800 border border-line text-[11px] text-emeraldHi font-semibold" data-rname="New Scientist 科学新奇" data-rurl="https://www.newscientist.com/section/health/feed/">+ New Scientist</button>
+          <button type="button" class="quick-rss px-2.5 py-1 rounded-lg bg-card hover:bg-slate-800 border border-line text-[11px] text-emeraldHi font-semibold" data-rname="GEN 基因工程" data-rurl="https://www.genengnews.com/feed/">+ GEN News</button>
+          <button type="button" class="quick-rss px-2.5 py-1 rounded-lg bg-card hover:bg-slate-800 border border-line text-[11px] text-emeraldHi font-semibold" data-rname="BioSpace 药圈快讯" data-rurl="https://www.biospace.com/news.rss">+ BioSpace</button>
+          <button type="button" class="quick-rss px-2.5 py-1 rounded-lg bg-card hover:bg-slate-800 border border-line text-[11px] text-emeraldHi font-semibold" data-rname="IEEE 生物医学" data-rurl="https://spectrum.ieee.org/feeds/topic/biomedical.rss">+ IEEE Biomedical</button>
+          <button type="button" class="quick-rss px-2.5 py-1 rounded-lg bg-card hover:bg-slate-800 border border-line text-[11px] text-emeraldHi font-semibold" data-rname="少数派/澎湃科技" data-rurl="https://36kr.com/feed">+ 36氪快讯</button>
+        </div>
+      </div>
+
+      <div id="customRssList" class="flex flex-col gap-2 max-h-52 overflow-y-auto pt-1"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 2：大模型 BYOK 配置 ==================== -->
+  <div id="modalLlm" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="bg-panel border border-emeraldHi/50 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl flex flex-col gap-4">
+      <div class="flex items-center justify-between border-b border-line pb-3">
+        <h3 class="text-base font-extrabold text-emeraldHi">⚙️ 接入大模型 API（AI 主编批量淘金 &amp; 深度拆解）</h3>
+        <button type="button" data-close="modalLlm" class="px-2.5 py-1 rounded-lg bg-card hover:bg-slate-800 text-xs font-bold text-slate-300">✕</button>
+      </div>
+      <p class="text-xs text-slate-400 leading-relaxed">
+        支持任意 OpenAI 兼容接口（xAI Grok / DeepSeek / 通义千问 / OpenAI），已升级为<strong>真·SSE 流式输出 + 120 秒防中断保护</strong>。强烈建议日常淘金用非推理高速模型（如 <code>grok-4.20-0309-non-reasoning</code> 或 <code>deepseek-chat</code>），5 秒出结果。
+      </p>
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-col gap-1">
+          <label class="text-xs font-bold text-slate-300">API Base URL</label>
+          <input id="inpLlmBase" type="url" placeholder="https://api.x.ai/v1 或 https://api.deepseek.com/v1" class="px-3 py-2 rounded-xl bg-obsidian border border-line text-xs font-mono text-white focus:outline-none focus:border-emeraldHi" />
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="text-xs font-bold text-slate-300">模型名称（Model）</label>
+          <input id="inpLlmModel" type="text" placeholder="grok-4.20-0309-non-reasoning / grok-4.7 / deepseek-chat" class="px-3 py-2 rounded-xl bg-obsidian border border-line text-xs font-mono text-white focus:outline-none focus:border-emeraldHi" />
+        </div>
+        <div class="flex flex-col gap-1">
+          <label class="text-xs font-bold text-slate-300">API Key</label>
+          <input id="inpLlmKey" type="password" placeholder="xai-... 或 sk-..." class="px-3 py-2 rounded-xl bg-obsidian border border-line text-xs font-mono text-white focus:outline-none focus:border-emeraldHi" />
+        </div>
+        <div id="llmTestResult" class="hidden p-3 rounded-xl bg-obsidian border border-line text-xs leading-relaxed"></div>
+      </div>
+      <div class="flex items-center justify-between gap-2 flex-wrap pt-2">
+        <div class="flex gap-2">
+          <button id="btnClearLlm" type="button" class="px-3 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/50 text-rose-200 text-xs font-bold">清除配置</button>
+          <button id="btnTestLlm" type="button" class="px-3 py-2 rounded-lg bg-gold/20 hover:bg-gold/30 border border-gold/50 text-gold text-xs font-extrabold">🔌 测试连通性</button>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" data-close="modalLlm" class="px-3 py-2 rounded-lg bg-card hover:bg-slate-800 border border-line text-xs font-bold">取消</button>
+          <button id="btnSaveLlm" type="button" class="px-4 py-2 rounded-lg bg-emeraldHi text-obsidian text-xs font-extrabold hover:brightness-105">保存配置</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 3：单条爆料 → 事件摘要 & 多维解读角度工作台 ==================== -->
+  <div id="modalScript" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-5">
+    <div class="bg-panel border border-gold/60 rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-line flex items-center justify-between gap-3 bg-card/70">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded-full bg-gold/20 text-gold text-[10px] font-extrabold border border-gold/40">摘要 &amp; 解读角度</span>
+            <h3 class="text-sm sm:text-base font-extrabold text-white truncate" id="scriptModalTitle">事件核心摘要 &amp; 四条铁律解读角度</h3>
+          </div>
+          <p class="text-[11px] text-slate-400 truncate mt-0.5" id="scriptModalMeta"></p>
+        </div>
+        <button type="button" data-close="modalScript" class="px-2.5 py-1 rounded-lg bg-obsidian hover:bg-slate-800 border border-line text-xs font-bold text-slate-300 shrink-0">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto flex-1 flex flex-col gap-4">
+        <div id="llmRunStatusBox" class="hidden p-3 rounded-xl bg-sky-500/15 border border-sky-400/40 text-xs text-sky-100 leading-relaxed"></div>
+
+        <div id="scriptComplianceBox" class="p-3 rounded-xl bg-emeraldHi/10 border border-emeraldHi/35 text-xs text-emerald-100 leading-relaxed">
+          🛡️ <strong>三平台合规自检通过</strong>：已附带“前沿科普、非医疗/非投资建议”护栏提示。
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <label class="text-xs font-bold text-gold">事件核心摘要 &amp; 多维解读角度（不写脚本，直出核心事实与切入视角）</label>
+            <div class="flex items-center gap-2">
+              <button id="btnLlmEnhance" type="button" class="px-3 py-1 rounded-lg bg-emeraldHi/20 hover:bg-emeraldHi/30 border border-emeraldHi/50 text-emeraldHi text-[11px] font-extrabold transition disabled:opacity-50">
+                🤖 用大模型深度提炼摘要与角度
+              </button>
+              <button id="btnCopyScript" type="button" class="px-3 py-1 rounded-lg bg-gold text-obsidian text-[11px] font-extrabold hover:brightness-105 transition">
+                📋 一键复制全文
+              </button>
+            </div>
+          </div>
+          <textarea id="taGeneratedScript" rows="15" class="w-full p-3.5 rounded-xl bg-obsidian border border-line text-xs sm:text-sm font-mono text-slate-100 leading-relaxed focus:outline-none focus:border-gold"></textarea>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      /* =========================================================================
+         1. 安全本地存储与全局状态
+         ========================================================================= */
+      const $ = (id) => document.getElementById(id);
+
+      function safeGet(k, fb = "") {
+        try { return window.localStorage.getItem(k) || fb; } catch (e) { return fb; }
+      }
+      function safeSet(k, v) {
+        try { window.localStorage.setItem(k, v); } catch (e) {}
+      }
+      function safeRm(k) {
+        try { window.localStorage.removeItem(k); } catch (e) {}
+      }
+
+      function loadSavedCustomRss() {
+        try {
+          const arr = JSON.parse(safeGet("radar_custom_rss_v3", "[]"));
+          return Array.isArray(arr) ? arr.filter((x) => x && x.name && x.url) : [];
+        } catch (e) {
+          return [];
+        }
+      }
+
+      const state = {
+        topic: "both",       // both | bci | aibio
+        filter: "all",       // curated | all | high | b2b_hidden
+        sortBy: "score",     // score | date
+        items: [],
+        scanning: false,
+        curating: false,
+        transCache: new Map(),
+        activeScriptItem: null,
+        customRss: loadSavedCustomRss(),
+        llm: {
+          baseUrl: safeGet("radar_llm_base", ""),
+          model: safeGet("radar_llm_model", "deepseek-chat"),
+          apiKey: safeGet("radar_llm_key", "")
+        }
+      };
+
+      /* =========================================================================
+         2. 硬核去噪过滤体系：严杀无关杂讯 + 重罚 B2B 药企水文 + 精准识别真猛料
+         ========================================================================= */
+      // 硬黑名单：直接丢弃的垃圾杂讯（大象化石、气候、狗起源、论文勘误、求职贴、纯政治意见）
+      const HARD_NOISE_PATTERNS = [
+        /^author correction:/i,
+        /^correction:/i,
+        /^retraction note:/i,
+        /^opinion:/i,
+        /\b(ancient elephant|mammoth fossil|european dog breeds|wild creatures living in|ocean currents|global warming|cuban science|power cuts|supreme court|first amendment|democrats plan|republicans|b\.s\.\/m\.d\.|how long should i stay in my first .* job|interview tips|resume advice)\b/i
+      ];
+
+      // 赛道硬相关性检查（哪怕是 Nature News / TechCrunch 也必须过这一关！）
+      const BCI_REL_RE = /\b(brain[- ]computer|bci|neuralink|synchron|science corp|precision neuro|cortical labs|kaon|neural code|brain implant|brain surgery|brainwaves?|mind[- ]reading|quantum diamond.*brain|ultrasound.*brain|hair dye.*brain|robotic arm|paralysis|paralyzed|spinal cord|als|inner speech|retinal implant|neuromodulation|biocomputer|organoid)\b|(脑机|脑控|神经元|活脑|侵入式|超声.*脑|渐冻症|截瘫|瘫痪|盲视|视网膜芯片)/i;
+
+      const BIO_REL_RE = /\b(ai drug|ai[- ]designed|ai[- ]powered.*(drug|cancer|medical|health|biotech)|drug discovery|alphafold|mrna|car[- ]?t|crispr|gene[- ]?edit|pig kidney|xenotransplant|outside the womb|artificial womb|embryo|de[- ]extinction|dire wolf|wegovy|ozempic|semaglutide|glp[- ]?1|obesity drug|longevity|anti[- ]aging|reprogramming|cancer|tumor|alzheimer|parkinson|surgical robot|humanoid robot.*surg|clinical trial|fda approv|biotech|pharma|rna editing|organoid|menopause)\b|(AI制药|抗癌|抗衰|长寿|返老还童|猪肾|换肾|异种移植|医保|司美格鲁肽|减肥药|基因编辑|胚胎|人造子宫|靶向药|肿瘤|阿尔茨海默|帕金森|手术机器人|人形机器人.*手术|细胞治疗|生命科学)/i;
+
+      function isStrictOnTopic(text, topic, customKw) {
+        const s = String(text || "");
+        if (HARD_NOISE_PATTERNS.some((re) => re.test(s))) return false;
+        if (customKw) return s.toLowerCase().includes(customKw.toLowerCase());
+        if (topic === "bci") return BCI_REL_RE.test(s);
+        if (topic === "aibio") return BIO_REL_RE.test(s);
+        return BCI_REL_RE.test(s) || BIO_REL_RE.test(s);
+      }
+
+      // B2B 药企公关通稿 / 枯燥临床流水账特征（命中的直接重罚扣分，沉到底部！）
+      const B2B_PR_PENALTY_RE = [
+        /\b(cdmo|cro\b|contract development|biopsy readings|uninterpretable|nda database|payer|payers|reimbursement|appoints|named ceo|board of directors|quarterly results|financial results|q[1-4] 202\d|earnings|slides|incubator|sets up shop|mulls|in doubt|pulls back|sneaking up on|analysts hail|phase 1b|phase 2a|first patient dosed|dosed first patient|open[- ]label randomized|refractory|relapsed\/refractory|breakthrough designation|rmat designation|post[- ]marketing registry|telehealth|expands into)\b/i,
+        /^\[NCT\d+/i
+      ];
+
+      // 真正的 C 端大众爆款强信号（大人物/大厂/生死异象/极致反差/颠覆性奇观）
+      const VIRAL_GOLD_SIGNALS = [
+        // 超级巨头/顶流人物/国家级别
+        { re: /\b(elon musk|musk|sam altman|altman|jensen huang|peter thiel|demis hassabis|max hodak|novartis ceo|tencent|china.*leader|roche|eli lilly|openai|google deepmind|neuralink|colossal)\b|(马斯克|奥特曼|黄仁勋|腾讯|中国.*第一|陈天桥|钟南山|诺华CEO|罗氏)/i, pts: 22, tag: "👤 顶流人物/大厂" },
+        // 极端生死/异象/人伦奇观（看一眼就想点！）
+        { re: /\b(deaths? in|killed|outside the womb|artificial womb|hair dye.*brain|cat['’]s eyes|dire wolf|de[- ]extinction|humanoid robots?.*surg|pig kidney|fell apart|secret longevity|quantum diamond|outsmarting investors|postponing menopause|brain surgery|seeing.*faces|live to 1,?000|embryos?.*iq)\b|(死亡|人造子宫|染发剂.*脑机|复活.*狼|人形机器人.*手术|猪肾|崩盘|量子钻石|1\/10剂量|直砍.*万|进医保|点外卖|做客服)/i, pts: 28, tag: "🤯 强奇观/极端冲突" },
+        // 极致数字/价格/倍率反差
+        { re: /\b(1\/10th|1\/60|10x|100x|\$\d+(\.\d+)?\s?(b|billion|m|million)|\$[1-9]\d{2,3}\b|30\s?watts?|14[- ]point|first[- ]ever|in a first|emerges from stealth|outperforms?)\b|(\d+亿美元|\d+万|\d+倍|1\/10|首次|干翻|反超)/i, pts: 18, tag: "💰 硬核数字/反差" },
+        // 大众切身痛点（减肥/脱发/长寿/癌症/睡眠/大脑/医保）
+        { re: /\b(wegovy|ozempic|obesity|weight loss|baldness|hair loss|scalp|deadliest.*cancer|glioblastoma|brain cancer|sleep|memory|paralysis|blind|aging|longevity|menopause)\b|(减肥|司美格鲁肽|脱发|脑癌|睡眠|记忆|瘫痪|盲人|抗衰|绝经|医保)/i, pts: 12, tag: "🎯 强痛点共鸣" }
+      ];
+
+      const COMPLIANCE_WARNINGS = [
+        { re: /(治愈|根治|攻克绝症|神药|特效药|包治|逆转衰老|永生|长生不老)/g, tip: "涉及绝对化医疗/抗衰表述，建议改为「临床前进展 / 科研探索 / 症状改善」" },
+        { re: /(全球第一|世界首款|最强|顶级|吊打|彻底取代|100%|零副作用|无任何风险)/g, tip: "触发广告法极限词红线，建议改为「前沿代表 / 显著降低 / 重要探索」" },
+        { re: /(买入|暴涨|必买|抄底|翻倍)/g, tip: "涉及金融投资诱导，融资金额请明确标注「公开披露，非投资建议」" }
+      ];
+
+      /* =========================================================================
+         3. 基础工具：Toast、复制、日期、超时与双通道 RSS 解析
+         ========================================================================= */
+      function showToast(msg, type = "info") {
+        const stack = $("toastStack");
+        if (!stack) return;
+        const el = document.createElement("div");
+        const colorCls = type === "ok"
+          ? "border-l-emeraldHi text-emerald-100"
+          : type === "err"
+            ? "border-l-rose-500 text-rose-100"
+            : "border-l-gold text-amber-100";
+        el.className = `px-4 py-2.5 rounded-xl bg-panel/95 border border-line border-l-4 shadow-2xl text-xs font-bold ${colorCls} transition-opacity duration-300`;
+        el.textContent = msg;
+        stack.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = "0";
+          setTimeout(() => el.remove(), 300);
+        }, 2800);
+      }
+
+      function copyTextSafe(text) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        ta.remove();
+        return ok;
+      }
+
+      function escapeHtml(str) {
+        return String(str || "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        }[c]));
+      }
+
+      function formatYMD(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, "0");
+        const day = String(d.getDate()).padStart(2, "0");
+        return `${y}-${m}-${day}`;
+      }
+
+      function parseDateYMD(raw, fallback) {
+        if (!raw) return fallback;
+        const s = String(raw).trim();
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+        const parsed = new Date(s);
+        if (!Number.isNaN(parsed.getTime())) return formatYMD(parsed);
+        return fallback;
+      }
+
+      function isInDateWindow(dateStr, startStr, endStr) {
+        if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return true;
+        const d = new Date(dateStr + "T12:00:00Z").getTime();
+        const s = new Date(startStr + "T00:00:00Z").getTime() - 86400000;
+        const e = new Date(endStr + "T23:59:59Z").getTime() + 86400000;
+        return d >= s && d <= e;
+      }
+
+      function setDatePreset(days) {
+        const end = new Date();
+        const start = new Date();
+        start.setDate(end.getDate() - days);
+        $("inpStartDate").value = formatYMD(start);
+        $("inpEndDate").value = formatYMD(end);
+        document.querySelectorAll(".day-preset").forEach((b) => {
+          const on = Number(b.dataset.days) === days;
+          b.className = on
+            ? "day-preset px-2 py-0.5 rounded-md bg-gold/20 border border-gold/50 text-[10px] font-bold text-gold"
+            : "day-preset px-2 py-0.5 rounded-md bg-card hover:bg-slate-800 border border-line text-[10px] font-bold text-slate-300";
+        });
+      }
+
+      async function fetchJsonTimeout(url, timeoutMs = 9500) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const resp = await fetch(url, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return await resp.json();
+        } catch (err) {
+          clearTimeout(timer);
+          throw err;
+        }
+      }
+
+      async function fetchTextTimeout(url, timeoutMs = 9500) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+          const resp = await fetch(url, { signal: ctrl.signal });
+          clearTimeout(timer);
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          return await resp.text();
+        } catch (err) {
+          clearTimeout(timer);
+          throw err;
+        }
+      }
+
+      async function fetchRssItemsDual(rssUrl, fallbackDate) {
+        try {
+          const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(rssUrl)}`;
+          const data = await fetchJsonTimeout(apiUrl, 8000);
+          if (data && data.status === "ok" && Array.isArray(data.items) && data.items.length) {
+            return data.items.map((it) => ({
+              title: (it.title || "").replace(/<[^>]+>/g, "").trim(),
+              desc: (it.description || it.content || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+              link: it.link || it.guid || rssUrl,
+              date: parseDateYMD(it.pubDate, fallbackDate)
+            }));
+          }
+        } catch (e) {}
+
+        const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(rssUrl)}`;
+        const xmlStr = await fetchTextTimeout(proxyUrl, 9000);
+        const doc = new DOMParser().parseFromString(xmlStr, "text/xml");
+        const nodes = Array.from(doc.querySelectorAll("item, entry"));
+        return nodes.map((nd) => {
+          const getTxt = (sel) => {
+            const el = nd.querySelector(sel);
+            return el ? (el.textContent || "").trim() : "";
+          };
+          const linkEl = nd.querySelector("link");
+          const link = (linkEl && (linkEl.getAttribute("href") || linkEl.textContent)) || getTxt("guid") || rssUrl;
+          const rawDesc = getTxt("description") || getTxt("summary") || getTxt("content");
+          const rawDate = getTxt("pubDate") || getTxt("published") || getTxt("updated") || getTxt("dc\\:date");
+          return {
+            title: getTxt("title").replace(/<[^>]+>/g, "").trim(),
+            desc: rawDesc.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+            link: String(link).trim(),
+            date: parseDateYMD(rawDate, fallbackDate)
+          };
+        }).filter((x) => x.title);
+      }
+
+      /* =========================================================================
+         4. 重构后的本地初筛打分器（绝不乱贴梗、重罚 B2B 水文、顶出真猛料）
+         ========================================================================= */
+      function normalizeItem(raw) {
+        const titleStr = `${raw.titleEn || ""} ${raw.titleZh || ""}`;
+        const combined = `${titleStr} ${raw.summaryEn || ""} ${raw.summaryZh || ""}`;
+        let score = 35;
+        const tags = [];
+
+        // 1. 真正的 C 端爆款强信号加分
+        VIRAL_GOLD_SIGNALS.forEach((sig) => {
+          if (sig.re.test(combined)) {
+            score += sig.pts;
+            tags.push({ label: sig.tag, cls: "bg-gold/15 text-gold border-gold/40" });
+          }
+        });
+
+        // 2. B2B 药企公关通稿 / 临床枯燥流水账重罚
+        let isB2bPr = false;
+        B2B_PR_PENALTY_RE.forEach((re) => {
+          if (re.test(combined)) {
+            isB2bPr = true;
+            score -= 26;
+          }
+        });
+        if (isB2bPr) {
+          tags.push({ label: "📉 偏B2B/临床流水账", cls: "bg-rose-950/60 text-rose-300 border-rose-700/50" });
+        }
+
+        // 3. 社媒/大报高叙事加成
+        if (/wired|mit technology review|wsj|the scientist|stat news|nature news|new\.life|chosun|36氪|界面/i.test(`${raw.sourceName} ${raw.url}`)) {
+          score += 8;
+        }
+        if ((raw.engagement || 0) >= 25) {
+          score += Math.min(10, Math.floor(Math.log10(raw.engagement) * 4));
+        }
+
+        score = Math.max(5, Math.min(98, score));
+        const isAlreadyZh = /[\u4e00-\u9fa5]{6,}/.test(raw.titleEn || "");
+
+        return {
+          ...raw,
+          titleZh: raw.titleZh || (isAlreadyZh ? raw.titleEn : ""),
+          summaryZh: raw.summaryZh || (isAlreadyZh ? raw.summaryEn : ""),
+          translated: Boolean(raw.translated || isAlreadyZh),
+          translating: false,
+          score,
+          isB2bPr,
+          // AI 主编淘金字段（初始为空，不乱贴假梗！）
+          aiCurated: Boolean(raw.aiCurated),
+          aiTier: raw.aiTier || "",
+          aiReason: raw.aiReason || "",
+          contrastLine: raw.contrastLine || "",
+          memeHook: raw.memeHook || "",
+          tags
+        };
+      }
+
+      /* =========================================================================
+         5. 升级版高故事性多源采集器（全部强制赛道相关性过滤 + 单源限流）
+         ========================================================================= */
+      async function fetchRssGroup(feeds, startStr, endStr, topic, customKw, strictMode, maxPerFeed = 8) {
+        const batches = await Promise.allSettled(
+          feeds.map((f) => fetchRssItemsDual(f.url, endStr).then((arr) => ({ f, arr })))
+        );
+        const out = [];
+        batches.forEach((res) => {
+          if (res.status !== "fulfilled") return;
+          const { f, arr } = res.value;
+          let added = 0;
+          for (let i = 0; i < arr.length && added < maxPerFeed; i++) {
+            const it = arr[i];
+            if (!isInDateWindow(it.date, startStr, endStr)) continue;
+            const fullTxt = `${it.title} ${it.desc}`;
+            if (strictMode && !isStrictOnTopic(fullTxt, topic, customKw)) continue;
+            if (!strictMode && customKw && !fullTxt.toLowerCase().includes(customKw.toLowerCase())) continue;
+            added++;
+            out.push(normalizeItem({
+              id: `rss_${f.id}_${i}_${it.date}`,
+              sourceType: f.type || "news",
+              sourceName: f.name,
+              titleEn: it.title,
+              summaryEn: it.desc ? it.desc.slice(0, 300) : `来自 ${f.name} 的最新报道。`,
+              date: it.date,
+              url: it.link,
+              engagement: f.weight || 30
+            }));
+          }
+        });
+        return out;
+      }
+
+      async function fetchDeepTechMedia(startStr, endStr, topic, customKw, strictMode) {
+        return fetchRssGroup([
+          { id: "wired", name: "WIRED 深度", url: "https://www.wired.com/feed/category/science/latest/rss", weight: 45 },
+          { id: "mittr", name: "MIT 科技评论", url: "https://www.technologyreview.com/feed/", weight: 45 },
+          { id: "ars", name: "Ars Technica", url: "https://feeds.arstechnica.com/arstechnica/science", weight: 38 }
+        ], startStr, endStr, topic, customKw, strictMode, 8);
+      }
+
+      async function fetchTechMedia(startStr, endStr, topic, customKw, strictMode) {
+        return fetchRssGroup([
+          { id: "tc", name: "TechCrunch Biotech", url: "https://techcrunch.com/category/biotech-health/feed/", weight: 40 },
+          { id: "mitnews", name: "MIT News Bio", url: "https://news.mit.edu/rss/topic/biotechnology", weight: 35 },
+          { id: "natnews", name: "Nature News", url: "https://www.nature.com/nature.rss", type: "journal", weight: 42 }
+        ], startStr, endStr, topic, customKw, strictMode, 7);
+      }
+
+      async function fetchBioMedia(startStr, endStr, topic, customKw, strictMode) {
+        return fetchRssGroup([
+          { id: "stat", name: "STAT News", url: "https://www.statnews.com/feed/", weight: 42 },
+          { id: "fierce", name: "FierceBiotech", url: "https://www.fiercebiotech.com/rss/xml", weight: 28 },
+          { id: "scientist", name: "The Scientist", url: "https://www.the-scientist.com/feed", weight: 40 }
+        ], startStr, endStr, topic, customKw, strictMode, 6);
+      }
+
+      async function fetchScienceDaily(startStr, endStr, topic, customKw, strictMode) {
+        const feeds = topic === "bci"
+          ? [{ id: "sd_brain", name: "ScienceDaily 脑科学", url: "https://www.sciencedaily.com/rss/mind_brain/neuroscience.xml", weight: 28 }]
+          : [
+              { id: "sd_brain", name: "ScienceDaily 脑科学", url: "https://www.sciencedaily.com/rss/mind_brain/neuroscience.xml", weight: 28 },
+              { id: "sd_bio", name: "ScienceDaily 生物前沿", url: "https://www.sciencedaily.com/rss/health_medicine/biotechnology.xml", weight: 25 }
+            ];
+        return fetchRssGroup(feeds, startStr, endStr, topic, customKw, strictMode, 6);
+      }
+
+      async function fetchNeuroNews(startStr, endStr, topic, customKw, strictMode) {
+        return fetchRssGroup([
+          { id: "neuro", name: "Neuroscience News", url: "https://neurosciencenews.com/feed/", weight: 30 }
+        ], startStr, endStr, topic, customKw, strictMode, 7);
+      }
+
+      async function fetchLongevityOnly(startStr, endStr, topic, customKw, strictMode) {
+        return fetchRssGroup([
+          { id: "long", name: "Longevity.Tech", url: "https://longevity.technology/feed/", weight: 22 }
+        ], startStr, endStr, topic, customKw, strictMode, 4);
+      }
+
+      async function fetchCnNews(startStr, endStr, topic, customKw, strictMode) {
+        const nextDay = new Date(endStr + "T00:00:00Z");
+        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+        const beforeStr = formatYMD(nextDay);
+        let q = customKw
+          ? `${customKw} after:${startStr} before:${beforeStr}`
+          : topic === "bci"
+            ? `(脑机接口 OR Neuralink OR 超声波脑机 OR 活脑) after:${startStr} before:${beforeStr}`
+            : `(脑机接口 OR AI制药 OR 抗癌针 OR 医保谈判 OR 猪肾 OR 减肥药 OR 基因编辑 OR 抗衰) after:${startStr} before:${beforeStr}`;
+
+        const feeds = [
+          { id: "36kr", name: "🇨🇳 36氪快讯", url: "https://36kr.com/feed", weight: 42 },
+          { id: "ithome", name: "🇨🇳 IT之家前沿", url: "https://www.ithome.com/rss/", weight: 36 },
+          { id: "gncn", name: "🇨🇳 中文热点聚合", url: `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=zh-CN&gl=CN&ceid=CN:zh-Hans`, weight: 45 }
+        ];
+        return fetchRssGroup(feeds, startStr, endStr, topic, customKw, strictMode, 8);
+      }
+
+      async function fetchHackerNews(startStr, endStr, topic, customKw, strictMode) {
+        const startTs = Math.floor(new Date(startStr + "T00:00:00Z").getTime() / 1000);
+        const endTs = Math.floor(new Date(endStr + "T23:59:59Z").getTime() / 1000);
+
+        let queries = [];
+        if (customKw) queries = [customKw];
+        else if (topic === "bci") queries = ["Neuralink", "brain-computer interface", "brain implant", "biocomputer"];
+        else if (topic === "aibio") queries = ["AI drug", "Wegovy", "pig kidney", "longevity", "embryo", "cancer vaccine", "CRISPR"];
+        else queries = ["Neuralink", "brain-computer interface", "AI drug", "longevity", "Wegovy", "pig kidney", "embryo", "biocomputer"];
+
+        const batches = await Promise.all(queries.map((q) => {
+          const url = `https://hn.algolia.com/api/v1/search_by_date?query=${encodeURIComponent(q)}&tags=story&numericFilters=created_at_i>=${startTs},created_at_i<=${endTs}&hitsPerPage=10`;
+          return fetchJsonTimeout(url, 8500).then((d) => d.hits || []).catch(() => []);
+        }));
+
+        const seen = new Set();
+        const out = [];
+        for (const h of batches.flat()) {
+          if (!h.title || seen.has(h.objectID)) continue;
+          seen.add(h.objectID);
+          const fullTxt = `${h.title} ${h.url || ""}`;
+          if (strictMode && !isStrictOnTopic(fullTxt, topic, customKw)) continue;
+          let domain = "Hacker News";
+          try { if (h.url) domain = new URL(h.url).hostname.replace(/^www\./, ""); } catch (e) {}
+          out.push(normalizeItem({
+            id: `hn_${h.objectID}`,
+            sourceType: "community",
+            sourceName: `HN · ${domain}`,
+            titleEn: h.title,
+            summaryEn: `硅谷社区热议（${h.points || 0} 赞 / ${h.num_comments || 0} 评论），一手报道来自 ${domain}。`,
+            date: (h.created_at || "").slice(0, 10) || endStr,
+            url: h.url || `https://news.ycombinator.com/item?id=${h.objectID}`,
+            engagement: (h.points || 0) + (h.num_comments || 0) * 2
+          }));
+        }
+        return out;
+      }
+
+      async function fetchEnBreaking(startStr, endStr, topic, customKw, strictMode) {
+        const sCompact = startStr.replace(/-/g, "") + "000000";
+        const eCompact = endStr.replace(/-/g, "") + "235959";
+        let q = customKw
+          ? `"${customKw}" sourcelang:english`
+          : topic === "bci"
+            ? `(Neuralink OR "brain-computer interface" OR "Science Corp" OR "Cortical Labs" OR "neural code") sourcelang:english`
+            : `(Neuralink OR "AI drug" OR "pig kidney" OR "outside the womb" OR "Wegovy" OR "longevity" OR "CAR-T") sourcelang:english`;
+
+        const url = `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(q)}&mode=ArtList&maxrecords=18&sort=HybridRel&format=json&startdatetime=${sCompact}&enddatetime=${eCompact}`;
+        const data = await fetchJsonTimeout(url, 9000);
+        const arts = (data && data.articles) || [];
+        return arts.filter((a) => !strictMode || isStrictOnTopic(a.title || "", topic, customKw)).slice(0, 12).map((a, idx) => {
+          const sd = String(a.seendate || "");
+          const dateFmt = sd.length >= 8 ? `${sd.slice(0, 4)}-${sd.slice(4, 6)}-${sd.slice(6, 8)}` : endStr;
+          return normalizeItem({
+            id: `gdelt_${idx}_${dateFmt}`,
+            sourceType: "news",
+            sourceName: a.domain || "GDELT",
+            titleEn: (a.title || "").trim(),
+            summaryEn: `全球媒体突发监控（${a.domain || ""}），点原文核实人物与数据细节。`,
+            date: dateFmt,
+            url: a.url,
+            engagement: 28
+          });
+        });
+      }
+
+      async function fetchReddit(startStr, endStr, topic, customKw, strictMode) {
+        const subs = topic === "bci" ? "BCI+singularity" : "longevity+BCI+singularity";
+        const rssUrl = `https://www.reddit.com/r/${subs}/hot/.rss`;
+        const items = await fetchRssItemsDual(rssUrl, endStr);
+        return items.filter((it) => {
+          if (!isInDateWindow(it.date, startStr, endStr)) return false;
+          if (/how long|job|career|resume|advice|question\?/i.test(it.title)) return false;
+          return strictMode ? isStrictOnTopic(`${it.title} ${it.desc}`, topic, customKw) : true;
+        }).slice(0, 10).map((it, idx) => normalizeItem({
+          id: `reddit_${idx}_${it.date}`,
+          sourceType: "community",
+          sourceName: `Reddit 热门`,
+          titleEn: it.title,
+          summaryEn: it.desc ? it.desc.slice(0, 240) : "Reddit 垂直社区热门讨论。",
+          date: it.date,
+          url: it.link,
+          engagement: 32
+        }));
+      }
+
+      async function fetchClinicalTrials(startStr, endStr, topic, customKw) {
+        const term = customKw || (topic === "bci" ? '("brain-computer interface" OR Neuralink)' : '("mRNA cancer vaccine" OR "xenotransplantation" OR "gene editing")');
+        const adv = `AREA[LastUpdatePostDate]RANGE[${startStr},${endStr}]`;
+        const url = `https://clinicaltrials.gov/api/v2/studies?query.term=${encodeURIComponent(term)}&filter.advanced=${encodeURIComponent(adv)}&sort=LastUpdatePostDate:desc&pageSize=10&format=json`;
+        const data = await fetchJsonTimeout(url, 9500);
+        return ((data && data.studies) || []).map((st) => {
+          const ps = st.protocolSection || {};
+          const nct = (ps.identificationModule && ps.identificationModule.nctId) || "NCT";
+          const sponsor = (ps.sponsorCollaboratorsModule && ps.sponsorCollaboratorsModule.leadSponsor && ps.sponsorCollaboratorsModule.leadSponsor.name) || "临床机构";
+          const dt = (ps.statusModule && ps.statusModule.lastUpdatePostDateStruct && ps.statusModule.lastUpdatePostDateStruct.date) || endStr;
+          return normalizeItem({
+            id: `ctgov_${nct}`,
+            sourceType: "clinical",
+            sourceName: `ClinicalTrials · ${sponsor}`,
+            titleEn: `[${nct}] ${(ps.identificationModule && ps.identificationModule.briefTitle) || ""}`,
+            summaryEn: `申办方：${sponsor} ｜ ${(ps.descriptionModule && ps.descriptionModule.briefSummary || "").slice(0, 220)}`,
+            date: dt.slice(0, 10),
+            url: `https://clinicaltrials.gov/study/${nct}`,
+            engagement: 15
+          });
+        });
+      }
+
+      async function fetchEuropePMC(startStr, endStr, topic, customKw) {
+        const qCore = customKw
+          ? `(TITLE:"${customKw}")`
+          : topic === "bci"
+            ? `(TITLE:"brain-computer interface" OR TITLE:"neural implant")`
+            : `(TITLE:"brain-computer interface" OR TITLE:"xenotransplantation" OR (TITLE:"AI" AND (TITLE:"drug" OR TITLE:"cancer" OR TITLE:"longevity")))`;
+        const url = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(`${qCore} AND FIRST_PDATE:[${startStr} TO ${endStr}]`)}&resultType=core&pageSize=12&sort=P_PDATE_D%20desc&format=json`;
+        const data = await fetchJsonTimeout(url, 9500);
+        return ((data && data.resultList && data.resultList.result) || []).map((r) => normalizeItem({
+          id: `epmc_${r.id}`,
+          sourceType: "journal",
+          sourceName: r.journalTitle || "Europe PMC",
+          titleEn: (r.title || "").replace(/<[^>]+>/g, "").trim(),
+          summaryEn: (r.abstractText || "").replace(/<[^>]+>/g, " ").slice(0, 260) || `作者：${r.authorString || ""}`,
+          date: r.firstPublicationDate || endStr,
+          url: r.doi ? `https://doi.org/${r.doi}` : `https://europepmc.org/article/MED/${r.id}`,
+          engagement: r.citedByCount || 0
+        }));
+      }
+
+      async function fetchBioRxiv(startStr, endStr, topic, customKw) {
+        const data = await fetchJsonTimeout(`https://api.biorxiv.org/details/biorxiv/${startStr}/${endStr}/0/json`, 9500);
+        return ((data && data.collection) || []).filter((p) => isStrictOnTopic(`${p.title || ""} ${p.abstract || ""}`, topic, customKw)).slice(0, 10).map((p, idx) => normalizeItem({
+          id: `biorxiv_${p.doi || idx}`,
+          sourceType: "journal",
+          sourceName: `bioRxiv · ${p.category || "预印本"}`,
+          titleEn: (p.title || "").trim(),
+          summaryEn: (p.abstract || "").slice(0, 260),
+          date: p.date || endStr,
+          url: p.doi ? `https://doi.org/${p.doi}` : "https://www.biorxiv.org/",
+          engagement: 15
+        }));
+      }
+
+      async function fetchCustomRssAll(startStr, endStr, topic, customKw, strictMode) {
+        if (!state.customRss.length) return [];
+        return fetchRssGroup(
+          state.customRss.map((r, i) => ({ id: `custom_${i}`, name: `⭐ ${r.name}`, url: r.url, weight: 38 })),
+          startStr, endStr, topic, customKw, strictMode, 8
+        );
+      }
+
+      /* =========================================================================
+         6. 免 Key 自动中译引擎（Google gtx + MyMemory 容灾）
+         ========================================================================= */
+      async function translateToZh(text) {
+        const clean = String(text || "").trim();
+        if (!clean || /[\u4e00-\u9fa5]{8,}/.test(clean)) return clean;
+        if (state.transCache.has(clean)) return state.transCache.get(clean);
+        try {
+          const urlA = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=${encodeURIComponent(clean.slice(0, 680))}`;
+          const dataA = await fetchJsonTimeout(urlA, 7000);
+          if (Array.isArray(dataA) && Array.isArray(dataA[0])) {
+            const res = dataA[0].map((seg) => seg[0] || "").join("").trim();
+            if (res) { state.transCache.set(clean, res); return res; }
+          }
+        } catch (e) {}
+        try {
+          const urlB = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 450))}&langpair=en|zh-CN`;
+          const dataB = await fetchJsonTimeout(urlB, 7000);
+          const resB = dataB && dataB.responseData && dataB.responseData.translatedText;
+          if (resB && !/MYMEMORY WARNING/i.test(resB)) { state.transCache.set(clean, resB); return resB; }
+        } catch (e) {}
+        return "";
+      }
+
+      async function translateItem(item) {
+        if (!item || item.translated || item.translating) return;
+        item.translating = true;
+        renderCards();
+        const [tZh, sZh] = await Promise.all([translateToZh(item.titleEn), translateToZh(item.summaryEn)]);
+        item.translating = false;
+        if (tZh) {
+          item.titleZh = tZh;
+          item.summaryZh = sZh || item.summaryEn;
+          item.translated = true;
+        }
+        renderCards();
+      }
+
+      async function translateBatch(items, limit = 12) {
+        const targets = items.filter((it) => !it.translated).slice(0, limit);
+        if (!targets.length) { showToast("当前列表已完成中文翻译", "ok"); return; }
+        showToast(`正在翻译前 ${targets.length} 条情报...`, "info");
+        for (let i = 0; i < targets.length; i += 3) {
+          await Promise.all(targets.slice(i, i + 3).map((it) => translateItem(it)));
+        }
+        showToast("批量翻译完成！", "ok");
+      }
+
+      /* =========================================================================
+         7. 大模型真·SSE 流式请求引擎（支持思考过程 + 120s 防中断）
+         ========================================================================= */
+      function buildChatEndpoint(baseUrl) {
+        const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
+        if (!clean) return "";
+        return /\/chat\/completions$/i.test(clean) ? clean : `${clean}/chat/completions`;
+      }
+
+      function formatLlmErrorDetail(err, endpoint, timeoutSec = 120) {
+        if (err && err.name === "AbortError") {
+          return `请求超时（连续 ${timeoutSec} 秒无新数据返回）：请检查 ${endpoint} 或换成 non-reasoning 快速模型。`;
+        }
+        const msg = (err && err.message) || String(err || "未知网络错误");
+        if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+          return `浏览器无法直连接口（${msg}），常见于私有中转未开 CORS 跨域头或网络不可达。`;
+        }
+        return msg;
+      }
+
+      async function requestChatCompletionStream(cfg, messages, opts = {}) {
+        const maxTokens = opts.maxTokens || 4096;
+        const idleTimeoutMs = opts.timeoutMs || 120000;
+        const onToken = typeof opts.onToken === "function" ? opts.onToken : null;
+        const onReasoning = typeof opts.onReasoning === "function" ? opts.onReasoning : null;
+        const endpoint = buildChatEndpoint(cfg.baseUrl);
+        const ctrl = new AbortController();
+        let timer = null;
+        const resetTimer = () => {
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => ctrl.abort(), idleTimeoutMs);
+        };
+        resetTimer();
+        const t0 = performance.now();
+
+        try {
+          const resp = await fetch(endpoint, {
+            method: "POST",
+            signal: ctrl.signal,
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": `Bearer ${cfg.apiKey}`,
+              "Accept": "text/event-stream, application/json"
+            },
+            body: JSON.stringify({
+              model: cfg.model || "deepseek-chat",
+              temperature: opts.temperature ?? 0.5,
+              max_tokens: maxTokens,
+              stream: true,
+              messages
+            })
+          });
+
+          if (!resp.ok) {
+            const errTxt = await resp.text();
+            clearTimeout(timer);
+            throw new Error(`HTTP ${resp.status}：${errTxt.slice(0, 220) || resp.statusText}`);
+          }
+
+          const ct = (resp.headers.get("content-type") || "").toLowerCase();
+          if (ct.includes("application/json") || !resp.body || typeof resp.body.getReader !== "function") {
+            const rawText = await resp.text();
+            clearTimeout(timer);
+            const data = JSON.parse(rawText);
+            const ch = data && data.choices && data.choices[0];
+            const content = (ch && ch.message && ch.message.content) || (ch && ch.text) || "";
+            if (!content.trim()) throw new Error("接口返回为空");
+            const ms = Math.round(performance.now() - t0);
+            if (onToken) onToken(content.trim(), ms);
+            return { content: content.trim(), ms, ttftMs: ms, streamed: false };
+          }
+
+          const reader = resp.body.getReader();
+          const decoder = new TextDecoder("utf-8");
+          let sseBuf = "";
+          let fullContent = "";
+          let reasoningChars = 0;
+          let ttftMs = null;
+          let firstPacketMs = null;
+
+          const handlePayload = (payload) => {
+            if (!payload || payload === "[DONE]") return;
+            let parsed = null;
+            try { parsed = JSON.parse(payload); } catch (e) { return; }
+            if (parsed && parsed.error) throw new Error(parsed.error.message || JSON.stringify(parsed.error));
+            const choice = parsed && parsed.choices && parsed.choices[0];
+            if (!choice) return;
+            const delta = choice.delta || choice.message || {};
+            const rChunk = delta.reasoning_content || delta.reasoning || "";
+            if (rChunk) {
+              if (firstPacketMs === null) firstPacketMs = Math.round(performance.now() - t0);
+              reasoningChars += rChunk.length;
+              if (onReasoning) onReasoning(reasoningChars, firstPacketMs);
+            }
+            const cChunk = delta.content || choice.text || "";
+            if (cChunk) {
+              if (ttftMs === null) ttftMs = Math.round(performance.now() - t0);
+              if (firstPacketMs === null) firstPacketMs = ttftMs;
+              fullContent += cChunk;
+              if (onToken) onToken(fullContent, ttftMs);
+            }
+          };
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            resetTimer();
+            sseBuf += decoder.decode(value, { stream: true });
+            const lines = sseBuf.split(/\r?\n/);
+            sseBuf = lines.pop() || "";
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (line.startsWith("data:")) handlePayload(line.slice(5).trim());
+            }
+          }
+          const tail = (sseBuf + decoder.decode()).trim();
+          if (tail.startsWith("data:")) handlePayload(tail.slice(5).trim());
+
+          clearTimeout(timer);
+          if (!fullContent.trim()) throw new Error("流式连接结束，但模型未输出有效正文");
+          const totalMs = Math.round(performance.now() - t0);
+          return { content: fullContent.trim(), ms: totalMs, ttftMs: ttftMs || firstPacketMs || totalMs, streamed: true };
+        } catch (err) {
+          clearTimeout(timer);
+          throw new Error(formatLlmErrorDetail(err, endpoint, Math.round(idleTimeoutMs / 1000)));
+        }
+      }
+
+      /* =========================================================================
+         8. 核心王炸：🧠 AI 主编一键批量淘金（彻底淘汰垃圾，只留 8-12 条真爆款）
+         ========================================================================= */
+      function extractJsonArraySafe(rawText) {
+        const cleaned = String(rawText || "").replace(/```json\s*/gi, "").replace(/```\s*/g, "").trim();
+        const start = cleaned.indexOf("[");
+        const end = cleaned.lastIndexOf("]");
+        if (start === -1 || end === -1 || end <= start) {
+          throw new Error("大模型输出中未找到有效 JSON 数组，请重试或换个指令遵循更强的模型。");
+        }
+        return JSON.parse(cleaned.slice(start, end + 1));
+      }
+
+      async function runAiCurator() {
+        if (state.curating) return;
+        if (!state.items.length) {
+          showToast("请先抓取情报或导入 Markdown 列表，再让 AI 主编淘金", "err");
+          return;
+        }
+        if (!state.llm.baseUrl || !state.llm.apiKey) {
+          showToast("请先点右上角「⚙️ 大模型配置」填入 API Key", "err");
+          openModal("modalLlm");
+          return;
+        }
+
+        // 取最多 65 条非硬垃圾候选喂给 AI 主编（保证覆盖底部的遗珠，如 #87 腾讯减肥药）
+        const pool = state.items.slice(0, 65);
+        const catalogText = pool.map((it, idx) => {
+          const sumShort = (it.summaryZh || it.summaryEn || "").replace(/\s+/g, " ").slice(0, 150);
+          return `[${idx}] (${it.date} | ${it.sourceName}) 标题: ${it.titleEn}${it.titleZh && it.titleZh !== it.titleEn ? ` / ${it.titleZh}` : ""} | 摘要: ${sumShort}`;
+        }).join("\n");
+
+        const btn = $("btnAiCurate");
+        const statusBox = $("aiCurateStatusBox");
+        state.curating = true;
+        btn.disabled = true;
+        btn.textContent = "🧠 AI 主编审稿淘金中...";
+        statusBox.className = "p-3 rounded-xl bg-sky-500/15 border border-sky-400/40 text-xs text-sky-100 leading-relaxed";
+        statusBox.innerHTML = `⏳ <strong>AI 主编已开工</strong>：正在一次性审阅全部 <strong>${pool.length}</strong> 条原始情报，枪毙 B2B 公关水文与无聊论文，按四条爆款铁律挑出 S/A 级真猛料...`;
+
+        try {
+          const prompt = `你是一位做过 100+ 条百万播放短视频的【AI生命科学 & 脑机接口】总主编。
+下面是刚抓取回来的 ${pool.length} 条原始情报（里面混杂了大量无聊的 B2B 药企公关通稿、枯燥的临床试验登记号、甚至跑题新闻，但也藏着极少数能引爆全网的顶级真料）。
+
+请你铁面无私地执行【淘汰与精选】：
+【一票否决（必须淘汰，绝对不要选）】：
+- 纯 B2B 药企并购/财报/CRO外包/FDA流程合并/活检读片延迟/高管变动/“某某获突破性认定”这类普通人不关心的药圈公关稿；
+- 枯燥的 ClinicalTrials 临床试验登记编号列表（除非涉及马斯克 Neuralink 或颠覆性奇观）；
+- 跑题新闻（古生物大象、狗品种、气候洋流、求职贴、纯政治口水战）。
+
+【四条爆款铁律（符合至少 3 条才准入选）】：
+1. 有人物/大厂 + 有极端利益（生死/长寿/减肥/脱发/暴富/失业/孩子前途/安全事故）；
+2. 有真实硬锚点（真公司、真价格、真倍率、真事件、真数据，经得起评论区查证）；
+3. 能一句话说清极致反差（如：1/10剂量干翻司美格鲁肽、染发剂直接当脑机、子宫外养出带器官胚胎、诺华CAR-T临床3人死亡、不丹秘密富豪长寿项目崩盘）；
+4. 中文互联网能自然接梗或有强代入感（**严禁生搬硬套！**只有真正贴合时才写接梗，不硬凑“缅北噶腰子”）。
+
+请从下面列表中精选出最值得拍的 **Top 8–12 条**（按爆款潜力从高到低排），严格只返回一个合法 JSON 数组（不要加任何多余解释文字），格式如下：
+[
+  {
+    "idx": 原始编号整数,
+    "tier": "S" 或 "A",
+    "aiScore": 85到99之间的整数,
+    "titleZh": "直击痛点的中文爆款重译标题（28字内，保留真数字/大厂/奇观）",
+    "summaryZh": "2-3句精准中文事实摘要（谁+干了什么+核心数字+客观阶段边界，合规无夸大）",
+    "contrastLine": "一句话说清极致反差（如：A vs B）",
+    "memeHook": "自然贴合的中文评论区共鸣点/接梗角度（必须和本条内容真实相关）",
+    "reason": "1句话主编点评：为什么这条能爆 + 防打假/合规提醒"
+  }
+]
+
+原始情报池：
+${catalogText}`;
+
+          let firstArrived = false;
+          const res = await requestChatCompletionStream(state.llm, [
+            { role: "system", content: "你是极其挑剔、眼光毒辣的中文科技/生命科学爆款主编。严格输出合法 JSON 数组，坚决枪毙 B2B 公关水文，只留真正能让普通人惊呼的 S/A 级真猛料。" },
+            { role: "user", content: prompt }
+          ], {
+            maxTokens: 4096,
+            temperature: 0.35,
+            timeoutMs: 120000,
+            onReasoning: (rChars, fpMs) => {
+              if (!firstArrived) {
+                statusBox.innerHTML = `🧠 <strong>已接通（首包 ${fpMs}ms）· AI 主编正在深度比对 ${pool.length} 条情报</strong>（已思考 ${rChars} 字，即将输出精选榜单）...`;
+              }
+            },
+            onToken: (partial, firstMs) => {
+              firstArrived = true;
+              const matchCnt = (partial.match(/"idx"\s*:/g) || []).length;
+              statusBox.innerHTML = `⚡ <strong>AI 主编正在实时产出精选榜</strong>（首字 ${firstMs}ms · 已挑出 <strong>${matchCnt}</strong> 条真猛料 · 已输出 ${partial.length} 字）...`;
+            }
+          });
+
+          const picks = extractJsonArraySafe(res.content);
+          if (!Array.isArray(picks) || !picks.length) {
+            throw new Error("AI 主编未返回任何精选条目，请重试。");
+          }
+
+          // 清空旧的 AI 精选标记，写入本次精选结果
+          state.items.forEach((it) => { it.aiCurated = false; it.aiTier = ""; });
+          let applied = 0;
+          picks.forEach((p) => {
+            const idx = Number(p.idx);
+            if (!Number.isInteger(idx) || idx < 0 || idx >= pool.length) return;
+            const target = pool[idx];
+            if (!target) return;
+            target.aiCurated = true;
+            target.aiTier = p.tier === "S" ? "S" : "A";
+            target.score = Math.max(75, Math.min(99, Number(p.aiScore) || (p.tier === "S" ? 94 : 86)));
+            target.isB2bPr = false;
+            if (p.titleZh) target.titleZh = String(p.titleZh).trim();
+            if (p.summaryZh) target.summaryZh = String(p.summaryZh).trim();
+            target.contrastLine = String(p.contrastLine || "").trim();
+            target.memeHook = String(p.memeHook || "").trim();
+            target.aiReason = String(p.reason || "").trim();
+            target.translated = true;
+            applied++;
+          });
+
+          if (!applied) throw new Error("未能匹配到原始编号，请重试。");
+
+          state.filter = "curated";
+          state.sortBy = "score";
+          $("selSort").value = "score";
+          syncFilterButtons();
+          updateCountsAndRender();
+
+          statusBox.className = "p-3 rounded-xl bg-emeraldHi/15 border border-emeraldHi/45 text-xs text-emerald-100 leading-relaxed";
+          statusBox.innerHTML = `🏆 <strong>AI 主编淘金完成！</strong>已从 ${pool.length} 条原始情报中枪毙低质水文，精选出 <strong>${applied} 条 S/A 级真猛料</strong>并全部精准中译与拆解反差（首字 ${res.ttftMs}ms · 总耗时 ${(res.ms / 1000).toFixed(1)}s）。已自动切至「🏆 AI 主编精选榜」！`;
+          showToast(`AI 主编淘金完成！精选出 ${applied} 条真猛料`, "ok");
+        } catch (err) {
+          statusBox.className = "p-3 rounded-xl bg-rose-950/70 border border-rose-600/60 text-xs text-rose-100 leading-relaxed";
+          statusBox.innerHTML = `❌ <strong>AI 主编淘金失败</strong>：${escapeHtml(err.message)}`;
+          showToast("AI 淘金失败，请查看横幅下方报错原因", "err");
+        } finally {
+          state.curating = false;
+          btn.disabled = !state.items.length;
+          btn.textContent = "🧠 AI 主编一键淘金 (精选Top 10)";
+        }
+      }
+
+      /* =========================================================================
+         9. 导入已有 Markdown 清单直接复筛（比如你刚才导出的 87 条 MD 文件！）
+         ========================================================================= */
+      function parseImportedMarkdown(mdText) {
+        const blocks = String(mdText || "").split(/\n(?=##\s+\d+\.)/);
+        const parsed = [];
+        blocks.forEach((blk, idx) => {
+          const headMatch = blk.match(/^##\s+\d+\.\s+(?:\[[^\]]+\]\s*)?(.+)/);
+          if (!headMatch) return;
+          const mainTitle = headMatch[1].trim();
+          const enMatch = blk.match(/\*\*英文原标题\*\*[：:]\s*(.+)/);
+          const dateSrcMatch = blk.match(/\*\*日期与信源\*\*[：:]\s*(\d{4}-\d{2}-\d{2})\s*[｜|]\s*(.+)/);
+          const sumMatch = blk.match(/\*\*事件核心摘要\*\*[：:]\s*(.+)/);
+          const urlMatch = blk.match(/\*\*一手原文\*\*[：:]\s*(https?:\/\/\S+)/);
+
+          const titleEn = enMatch ? enMatch[1].trim() : mainTitle;
+          const titleZh = enMatch ? mainTitle : (/[\u4e00-\u9fa5]{5,}/.test(mainTitle) ? mainTitle : "");
+          const date = dateSrcMatch ? dateSrcMatch[1].trim() : formatYMD(new Date());
+          const sourceName = dateSrcMatch ? dateSrcMatch[2].trim() : "导入情报";
+          const summaryEn = sumMatch ? sumMatch[1].trim() : "";
+          const url = urlMatch ? urlMatch[1].trim() : "#";
+
+          parsed.push(normalizeItem({
+            id: `imp_${idx}_${Date.now()}`,
+            sourceType: /ClinicalTrials/i.test(sourceName) ? "clinical" : "news",
+            sourceName,
+            titleEn,
+            titleZh,
+            summaryEn,
+            summaryZh: /[\u4e00-\u9fa5]{6,}/.test(summaryEn) ? summaryEn : "",
+            translated: Boolean(titleZh),
+            date,
+            url,
+            engagement: 30
+          }));
+        });
+        return parsed;
+      }
+
+      /* =========================================================================
+         10. 多源并发抓取总调度（含严格去噪 + 单源限流 + 自动触发 AI 主编淘金）
+         ========================================================================= */
+      async function runGlobalScan() {
+        if (state.scanning) return;
+        const startStr = $("inpStartDate").value;
+        const endStr = $("inpEndDate").value;
+        if (!startStr || !endStr || startStr > endStr) {
+          showToast("请设置合法的日期范围", "err");
+          return;
+        }
+        const customKw = ($("inpCustomKw").value || "").trim();
+        const strictMode = $("chkStrictFilter").checked;
+
+        const tasks = [];
+        if ($("srcDeepTech").checked) tasks.push({ name: "深度调查(3源)", fn: () => fetchDeepTechMedia(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcTechMedia").checked) tasks.push({ name: "科技名校(3源)", fn: () => fetchTechMedia(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcBioMedia").checked) tasks.push({ name: "医药大报(3源)", fn: () => fetchBioMedia(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcHn").checked) tasks.push({ name: "Hacker News", fn: () => fetchHackerNews(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcCnNews").checked) tasks.push({ name: "中文一手(3源)", fn: () => fetchCnNews(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcEnNews").checked) tasks.push({ name: "GDELT突发", fn: () => fetchEnBreaking(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcReddit").checked) tasks.push({ name: "Reddit社区", fn: () => fetchReddit(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcSciDaily").checked) tasks.push({ name: "ScienceDaily", fn: () => fetchScienceDaily(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcNeuroNews").checked) tasks.push({ name: "Neuroscience", fn: () => fetchNeuroNews(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcLongevity").checked) tasks.push({ name: "Longevity", fn: () => fetchLongevityOnly(startStr, endStr, state.topic, customKw, strictMode) });
+        if ($("srcCtGov").checked) tasks.push({ name: "ClinicalTrials", fn: () => fetchClinicalTrials(startStr, endStr, state.topic, customKw) });
+        if ($("srcEpmc").checked) tasks.push({ name: "Europe PMC", fn: () => fetchEuropePMC(startStr, endStr, state.topic, customKw) });
+        if ($("srcBiorxiv").checked) tasks.push({ name: "bioRxiv", fn: () => fetchBioRxiv(startStr, endStr, state.topic, customKw) });
+        if (state.customRss.length) tasks.push({ name: `自定义RSS(${state.customRss.length})`, fn: () => fetchCustomRssAll(startStr, endStr, state.topic, customKw, strictMode) });
+
+        if (!tasks.length) { showToast("请至少勾选 1 个信源", "err"); return; }
+
+        state.scanning = true;
+        $("btnScan").disabled = true;
+        $("scanSpinner").classList.remove("hidden");
+        $("scanBtnText").textContent = `扫描 ${tasks.length} 组信源...`;
+
+        const statusBar = $("sourceStatusBar");
+        statusBar.classList.remove("hidden");
+        statusBar.classList.add("flex");
+        statusBar.innerHTML = tasks.map((t) =>
+          `<span class="px-2 py-0.5 rounded-md bg-card border border-line text-slate-300 animate-pulse-soft">⏳ ${escapeHtml(t.name)}</span>`
+        ).join("");
+
+        try {
+          const settled = await Promise.allSettled(tasks.map((t) => t.fn()));
+          const merged = [];
+          const badges = [];
+
+          settled.forEach((res, idx) => {
+            const name = tasks[idx].name;
+            if (res.status === "fulfilled" && Array.isArray(res.value)) {
+              merged.push(...res.value);
+              const cls = res.value.length > 0
+                ? "bg-emeraldHi/15 border-emeraldHi/40 text-emeraldHi"
+                : "bg-slate-800/80 border-slate-700 text-slate-400";
+              badges.push(`<span class="px-2 py-0.5 rounded-md border font-semibold ${cls}">✅ ${escapeHtml(name)} (${res.value.length})</span>`);
+            } else {
+              badges.push(`<span class="px-2 py-0.5 rounded-md bg-rose-950/60 border border-rose-700/50 text-rose-300 font-semibold">⚠️ ${escapeHtml(name)} 受限</span>`);
+            }
+          });
+          statusBar.innerHTML = badges.join("");
+
+          const seen = new Set();
+          const deduped = [];
+          for (const it of merged) {
+            if (!it.titleEn) continue;
+            const key = it.titleEn.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/g, "").slice(0, 48);
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            deduped.push(it);
+          }
+
+          // 按重构后的新爆款分预排，保证真料靠前
+          deduped.sort((a, b) => (b.score - a.score) || String(b.date).localeCompare(String(a.date)));
+          state.items = deduped;
+          state.filter = "all";
+          syncFilterButtons();
+          updateCountsAndRender();
+
+          if (!deduped.length) {
+            showToast("当前窗口严滤后未命中条目，可放宽天数或取消勾选严滤重试", "err");
+          } else {
+            showToast(`已抓取并去噪 ${deduped.length} 条情报！`, "ok");
+            if ($("chkAutoCurate").checked && state.llm.baseUrl && state.llm.apiKey) {
+              await runAiCurator();
+            } else if (!state.llm.apiKey) {
+              showToast("提示：配置大模型 API 后点「🧠 AI 主编一键淘金」可自动挑出 Top 10 真猛料", "info");
+            }
+          }
+        } catch (err) {
+          showToast("抓料异常：" + err.message, "err");
+        } finally {
+          state.scanning = false;
+          $("btnScan").disabled = false;
+          $("scanSpinner").classList.add("hidden");
+          $("scanBtnText").textContent = "🚀 第一步：多源抓取";
+        }
+      }
+
+      /* =========================================================================
+         11. 示范样例（演示“AI 主编淘金”之后的理想成色）
+         ========================================================================= */
+      function loadDemoSamples() {
+        const demos = [
+          {
+            id: "demo_t1",
+            sourceType: "news",
+            sourceName: "HN · Chosun / 行业实测",
+            titleEn: "Tencent's AI Drug Outperforms Wegovy at 1/10th Dosage in Animal Tests (Mice)",
+            titleZh: "腾讯 AI 设计的减肥药，动物实验仅用 1/10 剂量干翻司美格鲁肽（Wegovy）？",
+            summaryEn: "Tencent's AI-designed weight-loss candidate showed stronger efficacy at one-tenth the dose of Wegovy in mouse studies.",
+            summaryZh: "据韩国《朝鲜日报》等海外媒体报道，腾讯团队借助 AI 设计的减肥候选分子在小鼠实验中表现亮眼，仅用司美格鲁肽（Wegovy）十分之一的剂量即实现更强减重效果。目前仍处于早期动物实验阶段，距人体临床仍有距离。",
+            date: "2026-11-28",
+            url: "https://www.chosun.com/english/industry-en/2026/11/26/6TSYNQAYTJGF7ATXYVJQIV2IHU/",
+            engagement: 180,
+            translated: true,
+            aiCurated: true,
+            aiTier: "S",
+            score: 96,
+            contrastLine: "腾讯AI新分子 1/10 剂量 vs 全球药王司美格鲁肽（Wegovy）标准剂量",
+            memeHook: "🔥 互联网大厂跨界砸减肥神药饭碗，打工人躺瘦真要被打成白菜价？",
+            aiReason: "集齐「腾讯大厂 + 司美格鲁肽国民级减肥痛点 + 1/10 剂量极致反差」，评论区必爆；合规务必强调目前仅为小鼠动物实验。"
+          },
+          {
+            id: "demo_t2",
+            sourceType: "news",
+            sourceName: "STAT News · 重磅独家",
+            titleEn: "In a first, mouse embryos were grown entirely outside the womb until organs began forming",
+            titleZh: "人类离“人造子宫”又近一步？科学家首次在子宫外把小鼠胚胎养到器官成型！",
+            summaryEn: "Scientists have grown mouse embryos from fertilization through the stage of development when organs begin forming entirely outside the uterus.",
+            summaryZh: "STAT News 12月10日独家报道，科研团队首次实现让小鼠受精卵完全脱离母体子宫，在体外培养装置中一路发育至心脏与主要器官开始形成的阶段。该研究旨在探索早期胚胎发育与先天疾病机制，距离人类应用尚极遥远。",
+            date: "2026-12-10",
+            url: "https://www.statnews.com/2026/12/10/lab-grown-mouse-embryos-organ-development-scientific-first/",
+            engagement: 320,
+            translated: true,
+            aiCurated: true,
+            aiTier: "S",
+            score: 95,
+            contrastLine: "十月怀胎母体孕育 vs 完全脱离母体子宫、体外直养到长出器官",
+            memeHook: "👶 生育率与女性生育痛点：以后真能“无痛人造子宫”生娃了吗？",
+            aiReason: "天然具备极强生育伦理与性别话题讨论度，前 3 秒画面冲击极强；需明确说明仅限小鼠早期基础科研，严禁鼓吹人体人造子宫。"
+          },
+          {
+            id: "demo_t3",
+            sourceType: "news",
+            sourceName: "STAT News · 药圈大震动",
+            titleEn: "Novartis CEO believes deaths in CAR-T trials unlikely due to drug manufacturing process",
+            titleZh: "诺华 CAR-T 临床试验曝出 3 名患者死亡！诺华 CEO 紧急发声回应争议",
+            summaryEn: "Novartis believes three deaths that occurred in studies of its CAR-T therapy for autoimmune conditions were not due to the treatment's manufacturing process.",
+            summaryZh: "STAT News 12月9日报道，医药巨头诺华（Novartis）在将天价 CAR-T 疗法拓展至自身免疫疾病临床试验中出现 3 例患者死亡事件；CEO Vas Narasimhan 公开回应称初步判断死因不太可能源于药物生产工艺问题，事件引发全球医药界对免疫疗法安全边界的激辩。",
+            date: "2026-12-09",
+            url: "https://www.statnews.com/2026/12/09/novartis-ceo-vas-narasimhan-interview-cart/",
+            engagement: 290,
+            translated: true,
+            aiCurated: true,
+            aiTier: "S",
+            score: 92,
+            contrastLine: "百万抗癌王牌 CAR-T 跨界治慢病 vs 临床突发 3 例死亡敲响警钟",
+            memeHook: "⚖️ 别把前沿疗法神话成“无痛神药”：普通人花大钱治病必须看清风险边界",
+            aiReason: "有 CEO 人物、生死红线与反神话反转，极易获得平台高质量理性科普推流；表达须客观中立，仅转述公开报道，不作医疗定性。"
+          },
+          {
+            id: "demo_t4",
+            sourceType: "news",
+            sourceName: "Tom's Hardware / HN",
+            titleEn: "Hair dye that turns your head into a brain-computer interface",
+            titleZh: "不开颅不戴笨重头盔！科学家造出“导电染发剂”，染个头就能连脑机接口？",
+            summaryEn: "eHair coats hair strands in conductive polymers to amplify EEG brain signals without surgery or bulky headsets.",
+            summaryZh: "最新脑机工程研究推出名为 eHair 的导电聚合物染发涂层：无需剃头开颅、也无需涂抹黏腻导电膏，直接给发丝裹上微米级导电膜，把满头头发变成贴合头皮的隐形脑电信号放大器，实现更轻便的无创脑机采集。",
+            date: "2026-11-28",
+            url: "https://www.tomshardware.com/peripherals/wearable-tech/hair-dye-that-turns-your-head-into-a-brain-computer-interface-ehair-coats-strands-in-conductive-polymers-to-amplify-eeg-signals-without-surgery",
+            engagement: 210,
+            translated: true,
+            aiCurated: true,
+            aiTier: "A",
+            score: 89,
+            contrastLine: "马斯克电钻开颅插电极 vs 去理发店“染个头”把头发变脑机天线",
+            memeHook: "💇 秃头程序员哭晕在厕所：连装脑机接口都要先保住发量？",
+            aiReason: "脑洞大开+超低理解门槛+自带“脱发/发量”天然中文喜剧梗，完播和转发率极高；需注明属无创脑电采集早期原型。"
+          }
+        ];
+
+        state.items = demos.map((d) => ({ ...normalizeItem(d), aiCurated: true, aiTier: d.aiTier, score: d.score, aiReason: d.aiReason, contrastLine: d.contrastLine, memeHook: d.memeHook }));
+        state.filter = "curated";
+        syncFilterButtons();
+        updateCountsAndRender();
+        showToast("已载入从你刚才 87 条清单里挖出的 4 条 S/A 级真猛料示范！", "ok");
+      }
+
+      /* =========================================================================
+         12. 筛选、排序与卡片渲染
+         ========================================================================= */
+      function getFilteredSortedItems() {
+        let list = [...state.items];
+        if (state.filter === "curated") list = list.filter((x) => x.aiCurated);
+        else if (state.filter === "high") list = list.filter((x) => !x.isB2bPr && x.score >= 65);
+        else if (state.filter === "b2b_hidden") list = list.filter((x) => x.isB2bPr);
+        else list = list.filter((x) => !x.isB2bPr || x.aiCurated);
+
+        if (state.sortBy === "date") {
+          list.sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.score - a.score));
+        } else {
+          list.sort((a, b) => (Number(b.aiCurated) - Number(a.aiCurated)) || (b.score - a.score) || String(b.date).localeCompare(String(a.date)));
+        }
+        return list;
+      }
+
+      function syncFilterButtons() {
+        document.querySelectorAll(".flt-btn").forEach((b) => {
+          const on = b.dataset.filter === state.filter;
+          b.className = on
+            ? "flt-btn px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-gold/20 text-gold border border-gold/50 transition"
+            : "flt-btn px-3 py-1.5 rounded-full text-xs font-bold bg-card text-slate-300 border border-line hover:border-slate-500 transition";
+        });
+      }
+
+      function updateCountsAndRender() {
+        const curatedCnt = state.items.filter((x) => x.aiCurated).length;
+        const cleanAllCnt = state.items.filter((x) => !x.isB2bPr || x.aiCurated).length;
+        const highCnt = state.items.filter((x) => !x.isB2bPr && x.score >= 65).length;
+        const b2bCnt = state.items.filter((x) => x.isB2bPr).length;
+
+        $("cntCurated").textContent = String(curatedCnt);
+        $("cntAll").textContent = String(cleanAllCnt);
+        $("cntHigh").textContent = String(highCnt);
+        $("cntB2b").textContent = String(b2bCnt);
+
+        const hasItems = state.items.length > 0;
+        $("btnExportMd").disabled = !hasItems;
+        $("btnTranslateAll").disabled = !hasItems;
+        $("btnAiCurate").disabled = !hasItems || state.curating;
+        renderCards();
+      }
+
+      function renderCards() {
+        const grid = $("resultsGrid");
+        if (!grid) return;
+
+        if (!state.items.length) {
+          grid.innerHTML = `
+            <div class="md:col-span-2 bg-panel/80 border border-dashed border-line rounded-2xl p-8 sm:p-12 text-center flex flex-col items-center justify-center gap-3">
+              <div class="w-14 h-14 rounded-2xl bg-card border border-gold/40 flex items-center justify-center text-2xl">🧠</div>
+              <h2 class="text-base sm:text-lg font-extrabold text-white">两步出顶级真料：先严滤抓取，再让 AI 主编淘出 Top 10</h2>
+              <p class="text-xs sm:text-sm text-slate-400 max-w-2xl leading-relaxed">
+                已彻底砍掉乱贴假梗、隔离枯燥 NCT 临床表与大象化石等杂讯。你可以直接点下方抓新料，或者点右上角 <strong>「📂 导入MD复筛」</strong> 把刚才导出的 87 条文件丢进来，让大模型 10 秒帮你把埋在底部的真猛料全挖出来！
+              </p>
+              <div class="flex items-center gap-3 mt-2 flex-wrap justify-center">
+                <button type="button" data-empty-act="scan" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-300 to-gold text-obsidian font-extrabold text-xs shadow-lg hover:brightness-105 transition">
+                  🚀 第一步：抓取最新去噪情报
+                </button>
+                <button type="button" data-empty-act="import" class="px-4 py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/45 text-sky-200 font-bold text-xs transition">
+                  📂 导入刚才的 87 条 MD 让 AI 复筛
+                </button>
+                <button type="button" data-empty-act="demo" class="px-4 py-2.5 rounded-xl bg-card hover:bg-slate-800 border border-line text-slate-200 font-bold text-xs transition">
+                  🧪 看 4 条 S 级淘金示范
+                </button>
+              </div>
+            </div>
+          `;
+          return;
+        }
+
+        const list = getFilteredSortedItems();
+        if (!list.length) {
+          const tip = state.filter === "curated"
+            ? `还没有生成「🏆 AI 主编精选榜」，点击上方金色按钮 <strong>「🧠 AI 主编一键淘金」</strong> 即可从当前 ${state.items.length} 条情报里自动挑出 Top 10 真猛料！`
+            : "当前筛选条件下暂无条目，请切换其他标签查看。";
+          grid.innerHTML = `<div class="md:col-span-2 bg-panel/80 border border-dashed border-line rounded-2xl p-10 text-center text-slate-300 text-xs sm:text-sm">${tip}</div>`;
+          return;
+        }
+
+        grid.innerHTML = list.map((it) => {
+          const tierBadge = it.aiCurated
+            ? (it.aiTier === "S"
+                ? `<span class="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-gold text-obsidian text-[11px] font-black shrink-0">🏆 S级真猛料 · ${it.score}</span>`
+                : `<span class="px-2.5 py-0.5 rounded-full bg-emeraldHi/20 border border-emeraldHi/50 text-emeraldHi text-[11px] font-extrabold shrink-0">⭐ A级潜力 · ${it.score}</span>`)
+            : `<span class="px-2.5 py-0.5 rounded-full border text-[11px] font-mono font-bold shrink-0 ${it.score >= 65 ? "bg-gold/15 text-gold border-gold/45" : "bg-slate-800 text-slate-400 border-slate-700"}">初筛分 ${it.score}</span>`;
+
+          const cardBorder = it.aiCurated && it.aiTier === "S"
+            ? "border-gold/65 shadow-amber-950/30"
+            : it.aiCurated
+              ? "border-emeraldHi/45"
+              : "border-line hover:border-gold/40";
+
+          const tagsHtml = (it.tags || []).map((t) =>
+            `<span class="px-2 py-0.5 rounded-md border text-[10px] font-bold ${t.cls}">${escapeHtml(t.label)}</span>`
+          ).join("");
+
+          const mainTitle = it.translated && it.titleZh ? it.titleZh : it.titleEn;
+          const showOrigSub = it.translated && it.titleZh && it.titleZh !== it.titleEn;
+          const summaryTxt = it.translated && it.summaryZh ? it.summaryZh : it.summaryEn;
+
+          return `
+            <article class="bg-panel border ${cardBorder} rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3.5 transition shadow-lg">
+              <div class="flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="px-2 py-0.5 rounded-md bg-card border border-line text-[10.5px] font-mono font-bold text-slate-300 shrink-0">${escapeHtml(it.date)}</span>
+                    <span class="text-[11px] font-semibold text-slate-400 truncate">${escapeHtml(it.sourceName)}</span>
+                  </div>
+                  ${tierBadge}
+                </div>
+
+                <div>
+                  <h3 class="text-sm sm:text-[15.5px] font-extrabold text-white leading-snug">
+                    ${it.translating ? `<span class="text-emeraldHi text-xs font-normal mr-1.5 animate-pulse-soft">[翻译中...]</span>` : ""}${escapeHtml(mainTitle)}
+                  </h3>
+                  ${showOrigSub ? `<p class="text-[11px] text-slate-500 mt-1 line-clamp-2 font-mono">${escapeHtml(it.titleEn)}</p>` : ""}
+                </div>
+
+                ${tagsHtml ? `<div class="flex flex-wrap gap-1.5">${tagsHtml}</div>` : ""}
+
+                ${(it.contrastLine || it.memeHook || it.aiReason) ? `
+                  <div class="p-3 rounded-xl bg-obsidian/95 border border-gold/35 flex flex-col gap-1.5 text-[11.5px]">
+                    ${it.contrastLine ? `<div class="text-amber-200 font-bold">⚔️ 一句话反差：${escapeHtml(it.contrastLine)}</div>` : ""}
+                    ${it.memeHook ? `<div class="text-emeraldHi font-semibold">💬 共鸣/接梗：${escapeHtml(it.memeHook)}</div>` : ""}
+                    ${it.aiReason ? `<div class="text-slate-300 pt-1 border-t border-line/60">🧠 <strong>主编点评：</strong>${escapeHtml(it.aiReason)}</div>` : ""}
+                  </div>` : ""}
+
+                <p class="text-xs text-slate-300/90 leading-relaxed line-clamp-4">${escapeHtml(summaryTxt)}</p>
+              </div>
+
+              <div class="pt-3 border-t border-line/70 flex items-center justify-between gap-2 flex-wrap">
+                <a href="${escapeHtml(it.url)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-slate-400 hover:text-gold transition inline-flex items-center gap-1">
+                  🔗 核查一手原文 ↗
+                </a>
+                <div class="flex items-center gap-2">
+                  ${!it.translated ? `<button type="button" data-act="trans" data-id="${escapeHtml(it.id)}" class="px-2.5 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-xs font-bold text-emeraldHi transition">🌐 译中文</button>` : ""}
+                  <button type="button" data-act="script" data-id="${escapeHtml(it.id)}" class="px-3 py-1.5 rounded-lg bg-gold/15 hover:bg-gold/25 border border-gold/50 text-gold text-xs font-extrabold transition">
+                    💡 深度摘要与角度
+                  </button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join("");
+      }
+
+      /* =========================================================================
+         13. 单条爆料：事件摘要 & 解读角度工作台（不写脚本）
+         ========================================================================= */
+      function buildLocalSummaryAndAngles(item) {
+        const title = item.titleZh || item.titleEn;
+        const summary = item.summaryZh || item.summaryEn;
+        return `【一、事件 / 资讯核心摘要】
+• 核心标题：${title}
+${item.titleZh && item.titleZh !== item.titleEn ? `• 英文原题：${item.titleEn}\n` : ""}• 日期与信源：${item.date} ｜ ${item.sourceName}
+• 事实经过：${summary}
+${item.aiReason ? `• 主编初判：${item.aiReason}\n` : ""}• 一手原文：${item.url}
+
+---
+
+【二、爆款解读角度拆解（对齐四条铁律）】
+1. 人物 + 极端利益：找到最具体的操盘手/患者/受影响人群，明确它冲击了普通人的哪项核心利益（生死 / 长寿 / 减肥 / 钱包 / 孩子前途 / 饭碗）。
+2. 一句话极致反差：${item.contrastLine || "点右上方「🤖 用大模型深度提炼摘要与角度」自动提炼真实数字与范式反差"}
+3. 中文共鸣与接梗：${item.memeHook || "点右上方按钮生成自然贴合的中文共鸣点（绝不生搬硬套）"}
+4. 理性边界与合规防雷：明确所处科研/临床阶段，规避“治愈/神药/第一/最强”等三平台敏感词。`;
+      }
+
+      function runComplianceAudit(text) {
+        const box = $("scriptComplianceBox");
+        if (!box) return;
+        const hits = [];
+        COMPLIANCE_WARNINGS.forEach((rule) => {
+          const matched = String(text || "").match(rule.re);
+          if (matched && matched.length) {
+            hits.push(`<li><strong>命中敏感词「${escapeHtml([...new Set(matched)].join(" / "))}」</strong>：${escapeHtml(rule.tip)}</li>`);
+          }
+        });
+        if (hits.length) {
+          box.className = "p-3 rounded-xl bg-amber-500/15 border border-amber-500/45 text-xs text-amber-100 leading-relaxed";
+          box.innerHTML = `<div class="font-extrabold text-amber-300 mb-1">⚠️ 三平台合规预警：</div><ul class="list-disc pl-4 space-y-1">${hits.join("")}</ul>`;
+        } else {
+          box.className = "p-3 rounded-xl bg-emeraldHi/10 border border-emeraldHi/35 text-xs text-emerald-100 leading-relaxed";
+          box.innerHTML = `🛡️ <strong>三平台合规自检通过</strong>：未检出广告法极限词、绝对疗效承诺或金融诱导表述。`;
+        }
+      }
+
+      function openScriptModal(item) {
+        state.activeScriptItem = item;
+        $("scriptModalTitle").textContent = item.titleZh || item.titleEn;
+        $("scriptModalMeta").textContent = `${item.sourceName} · ${item.date}`;
+        $("llmRunStatusBox").classList.add("hidden");
+        const draft = buildLocalSummaryAndAngles(item);
+        $("taGeneratedScript").value = draft;
+        runComplianceAudit(draft);
+        openModal("modalScript");
+      }
+
+      async function enhanceAnglesWithLLM() {
+        const item = state.activeScriptItem;
+        if (!item) return;
+        if (!state.llm.baseUrl || !state.llm.apiKey) {
+          showToast("请先在右上角「⚙️ 大模型配置」填入 API Key", "err");
+          openModal("modalLlm");
+          return;
+        }
+        const btn = $("btnLlmEnhance");
+        const runBox = $("llmRunStatusBox");
+        const ta = $("taGeneratedScript");
+        btn.disabled = true;
+        btn.textContent = "⏳ 流式提炼中...";
+        runBox.className = "p-3 rounded-xl bg-sky-500/15 border border-sky-400/40 text-xs text-sky-100 leading-relaxed";
+        runBox.innerHTML = `⏳ 正在流式连接 ${escapeHtml(state.llm.model)} 深度提炼事件摘要与解读角度...`;
+
+        try {
+          const prompt = `你是一位资深生命科学 & 脑机接口内容主编。请针对下面这条一手情报，输出精炼、锋利、去黑话的【事件/资讯核心摘要】和【多维解读角度】。
+
+【严格限制】：
+- 绝对不要写视频脚本、分幕文案或口播稿！
+- 严禁生搬硬套无关的网络烂梗！所有共鸣点必须从本条事实自然生长出来。
+
+输出结构：
+一、【事件 / 资讯核心摘要】
+1. 事实经过（时间 + 人物/大厂 + 核心动作）；
+2. 硬核防打假锚点（真数据/真价格/真出处）；
+3. 阶段与三平台合规边界（动物实验/临床前/人体临床/已获批，禁用治愈/神药/第一等极限词）。
+
+二、【爆款解读角度（3–4 个差异化切入方向）】
+每个角度包含：切入视角 + 推荐反问标题钩子 + 一句话极致反差 + 中文受众真实共鸣点 + 评论区互动引爆点。
+
+情报原文：
+标题：${item.titleEn}
+来源：${item.sourceName}（${item.date}）
+摘要：${item.summaryEn}
+中文参考：${item.titleZh} / ${item.summaryZh}
+原文链接：${item.url}`;
+
+          let firstArrived = false;
+          const res = await requestChatCompletionStream(state.llm, [
+            { role: "system", content: "你是擅长提炼生命科学/脑机接口事件摘要与高传播解读角度的主编，绝不输出视频脚本。" },
+            { role: "user", content: prompt }
+          ], {
+            maxTokens: 4096,
+            timeoutMs: 120000,
+            onReasoning: (rChars, fpMs) => {
+              if (!firstArrived) runBox.innerHTML = `🧠 接口已秒连（首包 ${fpMs}ms）· 思考中（${rChars} 字）...`;
+            },
+            onToken: (partial, firstMs) => {
+              firstArrived = true;
+              ta.value = partial;
+              ta.scrollTop = ta.scrollHeight;
+              runBox.innerHTML = `⚡ 实时流式输出中（首字 ${firstMs}ms · 已生成 ${partial.length} 字）...`;
+            }
+          });
+          ta.value = res.content;
+          runComplianceAudit(res.content);
+          runBox.className = "p-3 rounded-xl bg-emeraldHi/15 border border-emeraldHi/45 text-xs text-emerald-100 leading-relaxed";
+          runBox.innerHTML = `✅ <strong>提炼完成</strong>（首字 ${res.ttftMs}ms · 总耗时 ${(res.ms / 1000).toFixed(1)}s）`;
+        } catch (err) {
+          runBox.className = "p-3 rounded-xl bg-rose-950/70 border border-rose-600/60 text-xs text-rose-100 leading-relaxed";
+          runBox.innerHTML = `❌ <strong>调用失败</strong>：${escapeHtml(err.message)}`;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "🤖 用大模型深度提炼摘要与角度";
+        }
+      }
+
+      async function testLlmConnection() {
+        const cfg = {
+          baseUrl: ($("inpLlmBase").value || "").trim(),
+          model: ($("inpLlmModel").value || "deepseek-chat").trim(),
+          apiKey: ($("inpLlmKey").value || "").trim()
+        };
+        const box = $("llmTestResult");
+        if (!cfg.baseUrl || !cfg.apiKey) {
+          box.className = "p-3 rounded-xl bg-rose-950/60 border border-rose-700/50 text-xs text-rose-200";
+          box.textContent = "⚠️ 请先填写 API Base URL 和 API Key。";
+          return;
+        }
+        const btn = $("btnTestLlm");
+        btn.disabled = true;
+        btn.textContent = "⏳ 测试中...";
+        box.className = "p-3 rounded-xl bg-sky-500/15 border border-sky-400/40 text-xs text-sky-100";
+        box.textContent = `⏳ 正在流式测试 ${buildChatEndpoint(cfg.baseUrl)}（${cfg.model}）...`;
+        try {
+          const res = await requestChatCompletionStream(cfg, [
+            { role: "user", content: "只回复“连通成功”四个字。" }
+          ], {
+            maxTokens: 512,
+            timeoutMs: 60000,
+            onReasoning: (rLen, fpMs) => { box.innerHTML = `🧠 已接通（首包 ${fpMs}ms）· 思考中（${rLen} 字）...`; },
+            onToken: (txt, firstMs) => { box.innerHTML = `⚡ 流式回复（首字 ${firstMs}ms）：${escapeHtml(txt)}`; }
+          });
+          box.className = "p-3 rounded-xl bg-emeraldHi/15 border border-emeraldHi/45 text-xs text-emerald-100";
+          box.innerHTML = `✅ <strong>连通成功！</strong>（首字 ${res.ttftMs}ms · 总耗时 ${res.ms}ms）回复：${escapeHtml(res.content)} · 记得点右下角「保存配置」`;
+        } catch (err) {
+          box.className = "p-3 rounded-xl bg-rose-950/70 border border-rose-600/60 text-xs text-rose-100";
+          box.innerHTML = `❌ <strong>连通失败</strong>：${escapeHtml(err.message)}`;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "🔌 测试连通性";
+        }
+      }
+
+      /* =========================================================================
+         14. 自定义 RSS、快捷方案、导出与弹窗管理
+         ========================================================================= */
+      function renderCustomRssList() {
+        $("cntCustomRss").textContent = String(state.customRss.length);
+        const box = $("customRssList");
+        if (!box) return;
+        if (!state.customRss.length) {
+          box.innerHTML = `<div class="p-4 rounded-xl bg-obsidian border border-dashed border-line text-center text-xs text-slate-500">尚未添加自定义 RSS 源，可点击上方快捷按钮一键追加</div>`;
+          return;
+        }
+        box.innerHTML = state.customRss.map((r, idx) => `
+          <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-obsidian border border-line text-xs">
+            <div class="min-w-0">
+              <div class="font-bold text-amber-200 truncate">⭐ ${escapeHtml(r.name)}</div>
+              <div class="text-[10.5px] font-mono text-slate-500 truncate">${escapeHtml(r.url)}</div>
+            </div>
+            <button type="button" data-del-rss="${idx}" class="px-2 py-1 rounded-md bg-rose-950/60 hover:bg-rose-900/70 border border-rose-700/50 text-rose-200 text-[10.5px] font-bold shrink-0">删除</button>
+          </div>
+        `).join("");
+      }
+
+      function addCustomRss(name, url) {
+        const n = String(name || "").trim();
+        const u = String(url || "").trim();
+        if (!n || !/^https?:\/\//i.test(u)) { showToast("请输入有效的信源名称和 http(s) 链接", "err"); return; }
+        if (state.customRss.some((x) => x.url === u)) { showToast("该 RSS 已存在", "info"); return; }
+        state.customRss.push({ name: n, url: u });
+        safeSet("radar_custom_rss_v3", JSON.stringify(state.customRss));
+        renderCustomRssList();
+        showToast(`已添加「${n}」`, "ok");
+      }
+
+      function applySourcePreset(preset) {
+        document.querySelectorAll(".src-chk").forEach((chk) => {
+          const grps = (chk.dataset.grp || "").split(" ");
+          if (preset === "all") chk.checked = true;
+          else if (preset === "evidence") chk.checked = grps.includes("evidence") || chk.id === "srcBioMedia";
+          else if (preset === "cn") chk.checked = grps.includes("cn") || chk.id === "srcDeepTech";
+          else chk.checked = grps.includes("viral");
+        });
+        document.querySelectorAll(".src-preset").forEach((b) => {
+          const on = b.dataset.preset === preset;
+          b.className = on
+            ? "src-preset px-2.5 py-1.5 rounded-lg bg-gold/20 border border-gold/50 text-gold text-[11px] font-bold"
+            : "src-preset px-2.5 py-1.5 rounded-lg bg-card hover:bg-slate-800 border border-line text-slate-300 text-[11px] font-bold";
+        });
+      }
+
+      function exportMarkdown() {
+        const list = getFilteredSortedItems();
+        if (!list.length) { showToast("当前列表为空", "err"); return; }
+        const label = state.filter === "curated" ? "AI主编精选爆款榜" : "去噪情报库";
+        const lines = [
+          `# AI 生命科学 & 脑机接口 · ${label}`,
+          ``,
+          `> 范围：${$("inpStartDate").value} 至 ${$("inpEndDate").value} ｜ 共 ${list.length} 条`,
+          ``
+        ];
+        list.forEach((it, idx) => {
+          const badge = it.aiCurated ? `[${it.aiTier}级爆款 · ${it.score}分]` : `[初筛分 ${it.score}]`;
+          lines.push(`## ${idx + 1}. ${badge} ${it.titleZh || it.titleEn}`);
+          if (it.titleZh && it.titleZh !== it.titleEn) lines.push(`- **英文原标题**：${it.titleEn}`);
+          lines.push(`- **日期与信源**：${it.date} ｜ ${it.sourceName}`);
+          lines.push(`- **事件核心摘要**：${it.summaryZh || it.summaryEn}`);
+          if (it.contrastLine) lines.push(`- **一句话反差**：${it.contrastLine}`);
+          if (it.memeHook) lines.push(`- **中文共鸣/接梗**：${it.memeHook}`);
+          if (it.aiReason) lines.push(`- **主编点评**：${it.aiReason}`);
+          lines.push(`- **一手原文**：${it.url}`);
+          lines.push(``);
+        });
+        const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${label}_${$("inpStartDate").value}_${$("inpEndDate").value}.md`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        showToast(`已导出 ${list.length} 条 Markdown！`, "ok");
+      }
+
+      function openModal(id) {
+        const el = $(id);
+        if (!el) return;
+        el.classList.remove("hidden");
+        el.classList.add("flex");
+      }
+      function closeModal(id) {
+        const el = $(id);
+        if (!el) return;
+        el.classList.add("hidden");
+        el.classList.remove("flex");
+      }
+
+      function refreshLlmStatus() {
+        const ready = Boolean(state.llm.baseUrl && state.llm.apiKey);
+        const dot = $("llmStatusDot");
+        if (dot) {
+          dot.className = ready
+            ? "w-2 h-2 rounded-full bg-emeraldHi shadow-[0_0_8px_#42d6b6]"
+            : "w-2 h-2 rounded-full bg-slate-500";
+        }
+      }
+
+      /* =========================================================================
+         15. 事件绑定与启动
+         ========================================================================= */
+      function bindEvents() {
+        document.querySelectorAll(".topic-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.topic = btn.dataset.topic || "both";
+            document.querySelectorAll(".topic-btn").forEach((b) => {
+              const on = b === btn;
+              b.className = on
+                ? "topic-btn px-2 py-2 rounded-lg text-xs font-bold transition bg-gold/20 text-gold border border-gold/50"
+                : "topic-btn px-2 py-2 rounded-lg text-xs font-bold transition text-slate-400 hover:text-white border border-transparent";
+            });
+          });
+        });
+
+        document.querySelectorAll(".day-preset").forEach((btn) => {
+          btn.addEventListener("click", () => setDatePreset(Number(btn.dataset.days) || 7));
+        });
+        document.querySelectorAll(".src-preset").forEach((btn) => {
+          btn.addEventListener("click", () => applySourcePreset(btn.dataset.preset || "viral"));
+        });
+        document.querySelectorAll(".flt-btn").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            state.filter = btn.dataset.filter || "all";
+            syncFilterButtons();
+            renderCards();
+          });
+        });
+
+        $("selSort").addEventListener("change", (e) => {
+          state.sortBy = e.target.value === "date" ? "date" : "score";
+          renderCards();
+        });
+
+        $("btnScan").addEventListener("click", runGlobalScan);
+        $("btnAiCurate").addEventListener("click", runAiCurator);
+        $("btnLoadDemo").addEventListener("click", loadDemoSamples);
+        $("btnTranslateAll").addEventListener("click", () => translateBatch(getFilteredSortedItems(), 12));
+        $("btnExportMd").addEventListener("click", exportMarkdown);
+
+        // 导入 Markdown 复筛
+        $("btnImportMd").addEventListener("click", () => $("inpImportMdFile").click());
+        $("inpImportMdFile").addEventListener("change", (e) => {
+          const file = e.target.files[0];
+          e.target.value = "";
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = async () => {
+            const items = parseImportedMarkdown(String(reader.result || ""));
+            if (!items.length) {
+              showToast("未识别到 Markdown 情报条目（需包含 ## 1. 标题 格式）", "err");
+              return;
+            }
+            // 按新算法重排并剔除硬噪音
+            const cleaned = items.filter((it) => !HARD_NOISE_PATTERNS.some((re) => re.test(`${it.titleEn} ${it.summaryEn}`)));
+            cleaned.sort((a, b) => b.score - a.score);
+            state.items = cleaned;
+            state.filter = "all";
+            syncFilterButtons();
+            updateCountsAndRender();
+            showToast(`已导入 ${items.length} 条，自动清除 ${items.length - cleaned.length} 条无关杂讯！`, "ok");
+            if (state.llm.baseUrl && state.llm.apiKey) {
+              await runAiCurator();
+            } else {
+              showToast("配置大模型后点「🧠 AI 主编一键淘金」即可从导入列表挑出 Top 10 真猛料！", "info");
+            }
+          };
+          reader.readAsText(file, "utf-8");
+        });
+
+        $("resultsGrid").addEventListener("click", (e) => {
+          const emptyBtn = e.target.closest("[data-empty-act]");
+          if (emptyBtn) {
+            if (emptyBtn.dataset.emptyAct === "scan") runGlobalScan();
+            else if (emptyBtn.dataset.emptyAct === "import") $("inpImportMdFile").click();
+            else if (emptyBtn.dataset.emptyAct === "demo") loadDemoSamples();
+            return;
+          }
+          const actBtn = e.target.closest("[data-act]");
+          if (!actBtn) return;
+          const item = state.items.find((x) => x.id === actBtn.dataset.id);
+          if (!item) return;
+          if (actBtn.dataset.act === "trans") translateItem(item);
+          else if (actBtn.dataset.act === "script") openScriptModal(item);
+        });
+
+        $("btnCustomRss").addEventListener("click", () => { renderCustomRssList(); openModal("modalCustomRss"); });
+        $("btnLlmSettings").addEventListener("click", () => {
+          $("inpLlmBase").value = state.llm.baseUrl;
+          $("inpLlmModel").value = state.llm.model;
+          $("inpLlmKey").value = state.llm.apiKey;
+          $("llmTestResult").classList.add("hidden");
+          openModal("modalLlm");
+        });
+        $("btnTestLlm").addEventListener("click", testLlmConnection);
+
+        document.querySelectorAll("[data-close]").forEach((btn) => {
+          btn.addEventListener("click", () => closeModal(btn.dataset.close));
+        });
+        ["modalLlm", "modalScript", "modalCustomRss"].forEach((id) => {
+          const bd = $(id);
+          if (bd) bd.addEventListener("click", (e) => { if (e.target === bd) closeModal(id); });
+        });
+
+        $("btnAddRss").addEventListener("click", () => {
+          addCustomRss($("inpRssName").value, $("inpRssUrl").value);
+          $("inpRssName").value = "";
+          $("inpRssUrl").value = "";
+        });
+        document.querySelectorAll(".quick-rss").forEach((btn) => {
+          btn.addEventListener("click", () => addCustomRss(btn.dataset.rname, btn.dataset.rurl));
+        });
+        $("customRssList").addEventListener("click", (e) => {
+          const del = e.target.closest("[data-del-rss]");
+          if (!del) return;
+          const idx = Number(del.dataset.delRss);
+          if (idx >= 0 && idx < state.customRss.length) {
+            state.customRss.splice(idx, 1);
+            safeSet("radar_custom_rss_v3", JSON.stringify(state.customRss));
+            renderCustomRssList();
+          }
+        });
+
+        $("btnSaveLlm").addEventListener("click", () => {
+          state.llm.baseUrl = ($("inpLlmBase").value || "").trim();
+          state.llm.model = ($("inpLlmModel").value || "deepseek-chat").trim();
+          state.llm.apiKey = ($("inpLlmKey").value || "").trim();
+          safeSet("radar_llm_base", state.llm.baseUrl);
+          safeSet("radar_llm_model", state.llm.model);
+          safeSet("radar_llm_key", state.llm.apiKey);
+          refreshLlmStatus();
+          closeModal("modalLlm");
+          showToast("大模型配置已保存！现在可直接使用「🧠 AI 主编一键淘金」", "ok");
+        });
+        $("btnClearLlm").addEventListener("click", () => {
+          state.llm = { baseUrl: "", model: "deepseek-chat", apiKey: "" };
+          safeRm("radar_llm_base");
+          safeRm("radar_llm_model");
+          safeRm("radar_llm_key");
+          refreshLlmStatus();
+          closeModal("modalLlm");
+          showToast("已清除本地配置", "info");
+        });
+
+        $("taGeneratedScript").addEventListener("input", (e) => runComplianceAudit(e.target.value));
+        $("btnCopyScript").addEventListener("click", () => {
+          const ok = copyTextSafe($("taGeneratedScript").value || "");
+          showToast(ok ? "已复制全文！" : "复制受限，请手动复制", ok ? "ok" : "err");
+        });
+        $("btnLlmEnhance").addEventListener("click", enhanceAnglesWithLLM);
+        $("inpCustomKw").addEventListener("keydown", (e) => { if (e.key === "Enter") runGlobalScan(); });
+      }
+
+      function boot() {
+        setDatePreset(7);
+        applySourcePreset("viral");
+        refreshLlmStatus();
+        renderCustomRssList();
+        bindEvents();
+        updateCountsAndRender();
+      }
+
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+      else boot();
+    })();
+  </script>
+</body>
+</html>

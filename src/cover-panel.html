@@ -1,0 +1,25 @@
+          <!-- ==================== 封面生成（提到封面片头页顶部，支持参考图） ==================== -->
+          <div class="card hi-pine" id="cvGenCard">
+            <div class="card-hd">
+              <span class="card-ttl">封面生成 · AI 生图</span>
+              <span class="badge pine" id="cvGenBadge">未配置生图模型</span>
+            </div>
+            <div class="field">
+              <div class="field-lbl"><span>封面提示词</span><button type="button" class="btn btn-xs" data-cv="fromtopic">用选题生成</button></div>
+              <textarea id="cvPrompt" class="ta" rows="3" placeholder="竖版 9:16 封面海报，深蓝科技感背景，居中留白，画面中不要任何文字"></textarea>
+            </div>
+            <div class="field">
+              <div class="field-lbl"><span>参考图（选填，上传后按图生图 / 风格迁移）</span></div>
+              <div class="cv-ref" id="cvRefDrop">
+                <img id="cvRefImg" class="cv-ref-img" alt="参考图预览" hidden />
+                <div class="cv-ref-ph" id="cvRefPh">点击上传参考图（JPG / PNG / WebP）· 可留空纯文生图</div>
+                <input type="file" id="cvRefFile" accept="image/png,image/jpeg,image/webp,image/*" hidden />
+                <button type="button" class="btn btn-xs btn-danger cv-ref-clear" id="cvRefClear" hidden>移除</button>
+              </div>
+            </div>
+            <div class="flex-row">
+              <button type="button" class="btn btn-gold btn-sm" data-cv="gen" style="flex:1;">生成封面并应用</button>
+              <button type="button" class="btn btn-xs" data-cv="settings">生图模型配置在「AI」标签页</button>
+            </div>
+            <div class="cv-msg" id="cvMsg" hidden></div>
+          </div>

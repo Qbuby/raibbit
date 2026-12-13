@@ -1,0 +1,490 @@
+<!-- ==================== 合并版外壳：三级流水线导航 ==================== -->
+<header class="app-bar">
+  <div class="app-brand">
+    <img class="app-emblem" src="{{LOGO}}" alt="Raibbit AI" />
+    <div class="app-title">Raibbit AI 爆款流水线</div>
+  </div>
+  <nav class="app-steps" id="appSteps">
+    <button type="button" class="app-step app-step-main active" data-view="onetake">一键出片</button>
+        <button type="button" class="app-step" data-view="tasks" id="appStepTasks"><span class="n">1</span>任务大厅</button>
+        <button type="button" class="app-step" data-view="radar" id="appStepRadar" hidden><span class="n">2</span>爆料雷达</button>
+        <button type="button" class="app-step" data-view="copy"><span class="n">3</span>文案工坊</button>
+        <button type="button" class="app-step" data-view="video"><span class="n">4</span>视频工坊</button>
+  </nav>
+  <div class="app-right">
+    <span class="app-chip" id="appItemChip" title="当前选题">未选选题</span>
+    <button type="button" class="btn btn-xs" id="appBtnAssets" title="素材库：底图 / 封面 / 轮播 / 贴纸 / 音频">素材库</button>
+    <button type="button" class="btn btn-xs" id="appBtnProjects" title="工程：保存到服务端 / 载入">工程</button>
+    <button type="button" class="btn btn-xs" id="appBtnLlm">大模型</button>
+    <!-- 账号：积分余额 + 联盟勋章（未登录时只显示「登录」） -->
+    <span class="acct" id="acctBox" hidden>
+      <span class="acct-medal" id="acctMedal" title="联盟成员才能认领任务、看爆料摘要">未入盟</span>
+      <span class="acct-credits" id="acctCredits" title="积分余额">0 积分</span>
+      <button type="button" class="btn btn-xs" id="acctBtn" title="账号">账号</button>
+    </span>
+    <button type="button" class="btn btn-xs" id="acctLogin">登录</button>
+  </div>
+</header>
+
+<!-- ==================== 视图 0：一键出片（傻瓜模式） ==================== -->
+<section id="view-onetake" class="app-view">
+  <div class="cw-wrap">
+
+    <div class="ot-head">
+      <div class="ot-steps" id="otSteps">
+        <span class="ot-step is-on" data-ot="pick">1 选爆料</span>
+        <span class="ot-arrow">▶</span>
+        <span class="ot-step" data-ot="angle">2 选角度</span>
+        <span class="ot-arrow">▶</span>
+        <span class="ot-step" data-ot="run">3 自动生成</span>
+        <span class="ot-arrow">▶</span>
+        <span class="ot-step" data-ot="review">4 审核微调</span>
+      </div>
+      <button type="button" id="otRestart" class="btn btn-xs">↺ 换一条重来</button>
+    </div>
+
+    <div class="ot-intro">
+      <h1>一键出片</h1>
+      <p>选一条爆料和一个角度，剩下的自动完成。最后只需审核标题、文案与封面。</p>
+    </div>
+
+    <!-- 阶段 1：选爆料 -->
+    <div class="card hi-gold" id="otStagePick">
+      <div class="card-hd">
+        <span class="card-ttl">① 选一条爆料</span>
+        <div class="flex-row">
+          <span class="badge" id="otPickCount">0 条</span>
+          <button type="button" id="otRefresh" class="btn btn-xs">↻ 刷新列表</button>
+        </div>
+      </div>
+      <div class="cw-note">优先排 AI 主编精选（S / A 级）。列表为空就先回「爆料雷达」抓一次料，或者直接在下面粘贴。</div>
+      <div id="otItemList" class="ot-item-list"></div>
+      <div class="sub-box">
+        <div class="card-ttl" style="font-size:12px;">或者：手动粘贴一条爆料</div>
+        <div class="field"><div class="field-lbl"><span>标题</span></div><input id="otManualTitle" class="inp" placeholder="如：3.5 万美元，芯片里养 20 万个活神经元" /></div>
+        <div class="field"><div class="field-lbl"><span>摘要 / 原文</span></div><textarea id="otManualSummary" class="ta" rows="3" placeholder="粘贴原文摘要、论文结论或爆料内容"></textarea></div>
+        <div class="g2">
+          <div class="field"><div class="field-lbl"><span>信源</span></div><input id="otManualSource" class="inp" placeholder="如 MIT News" /></div>
+          <div class="field"><div class="field-lbl"><span>日期</span></div><input id="otManualDate" class="inp" placeholder="2026-12-10" /></div>
+        </div>
+        <div class="field"><div class="field-lbl"><span>原文链接（选填）</span></div><input id="otManualUrl" class="inp" placeholder="https://..." /></div>
+        <div class="flex-row"><button type="button" id="otUseManual" class="btn btn-gold btn-sm">用这条</button></div>
+      </div>
+    </div>
+
+    <!-- 阶段 2：选角度 -->
+    <div class="card hi-pine" id="otStageAngle" hidden>
+      <div class="card-hd">
+        <span class="card-ttl">② 选一个切入角度</span>
+        <button type="button" id="otGenAngles" class="btn btn-gold btn-xs">🧠 AI 生成 4 个角度</button>
+      </div>
+      <div id="otPickedBox" class="ot-picked"></div>
+      <div id="otAngleStatus" class="cw-note">点右上角让 AI 先给角度；不想等就直接跳过，用默认角度出片。</div>
+      <div id="otAngleList" class="ot-angle-list"></div>
+      <div class="flex-row">
+        <button type="button" id="otSkipAngle" class="btn btn-sm">跳过，用默认角度直接出片</button>
+      </div>
+    </div>
+
+    <!-- 阶段 3：自动生成 -->
+    <div class="card" id="otStageRun" hidden>
+      <div class="card-hd">
+        <span class="card-ttl">③ 自动生成</span>
+        <span class="badge" id="otRunBadge">进行中</span>
+      </div>
+      <div id="otRunList" class="ot-run-list"></div>
+      <div id="otRunLog" class="cw-status" hidden></div>
+      <div class="flex-row" id="otRunActions" hidden>
+        <button type="button" id="otRetry" class="btn btn-sm">↻ 重试</button>
+        <button type="button" id="otGoReview" class="btn btn-gold btn-sm">去审核台看结果 →</button>
+      </div>
+      <!-- 动画渲染期间可取消；跑完有失败幕时亮出「重试失败幕」 -->
+      <div class="flex-row" style="margin-top:10px;">
+        <button type="button" id="otCancelAnim" class="btn btn-xs" hidden>取消动画生成</button>
+        <button type="button" id="otRetryAnim" class="btn btn-xs" hidden>重试失败幕</button>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ==================== 视图 1：任务大厅（爆料 = 任务，产物 = 视频） ==================== -->
+<section id="view-tasks" class="app-view">
+  <div class="cw-wrap">
+    <div class="ot-intro">
+      <h1>任务大厅</h1>
+      <p>每条爆料就是一个任务。消耗积分加入联盟后，才能看到爆料摘要并认领任务去做视频；交付被采纳还会拿到积分奖励。</p>
+      <span class="badge pine" id="tkCount">0 个任务</span>
+    </div>
+
+    <div class="card" id="tkJoinCard" hidden>
+      <div class="card-hd">
+        <span class="card-ttl">加入联盟</span>
+        <span class="badge" id="tkFeeBadge">100 积分</span>
+      </div>
+      <div class="cw-note">入盟是一次性的：扣 <b id="tkFeeText">100</b> 积分点亮「联盟成员」勋章，之后认领任务不再扣费。未入盟只能看到标题，看不到爆料摘要。</div>
+      <div class="flex-row">
+        <button type="button" id="tkBtnJoin" class="btn btn-gold btn-sm">消耗积分加入联盟</button>
+        <span class="cw-count" id="tkJoinMsg"></span>
+      </div>
+    </div>
+
+    <div class="card" id="tkAdminCard" hidden>
+      <div class="card-hd">
+        <span class="card-ttl">发布任务（管理员）</span>
+        <span class="badge">手工发布</span>
+      </div>
+      <div class="field"><div class="field-lbl"><span>标题</span></div><input id="tkNewTitle" class="inp" placeholder="如：猪肾移植人体存活超4个月" /></div>
+      <div class="field"><div class="field-lbl"><span>摘要（只有联盟成员能看到）</span></div><textarea id="tkNewSummary" class="ta" rows="3" placeholder="爆料的核心事实、数字、阶段限定"></textarea></div>
+      <div class="g2">
+        <div class="field"><div class="field-lbl"><span>信源</span></div><input id="tkNewSource" class="inp" placeholder="Nature / MIT News" /></div>
+        <div class="field"><div class="field-lbl"><span>日期</span></div><input id="tkNewDate" class="inp" placeholder="2026-12-11" /></div>
+      </div>
+      <div class="g2">
+        <div class="field"><div class="field-lbl"><span>原文链接</span></div><input id="tkNewUrl" class="inp" placeholder="https://..." /></div>
+        <div class="field"><div class="field-lbl"><span>奖励积分</span></div><input id="tkNewReward" class="inp" placeholder="60" /></div>
+      </div>
+      <div class="flex-row"><button type="button" id="tkBtnCreate" class="btn btn-gold btn-sm">发布任务</button></div>
+    </div>
+
+    <div class="card">
+      <div class="card-hd">
+        <span class="card-ttl">可认领的任务</span>
+        <div class="flex-row">
+          <span class="badge" id="tkFilterBadge">全部</span>
+          <button type="button" id="tkRefresh" class="btn btn-xs">刷新</button>
+        </div>
+      </div>
+      <div id="tkMsg" class="cw-status" hidden></div>
+      <div id="tkList" class="tk-list"></div>
+    </div>
+
+    <div class="card" id="tkReviewCard" hidden>
+      <div class="card-hd"><span class="card-ttl">待审核的交付（管理员）</span></div>
+      <div id="tkReviewList" class="tk-list"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 视图 2：文案工坊（douyin-viral-news 技能 7 步流程） ==================== -->
+<section id="view-copy" class="app-view">
+  <div class="cw-wrap">
+
+    <div class="ot-intro">
+      <h1>文案工坊</h1>
+      <p>先过合规与事实，再谈爆款。事实核查需你复核。</p>
+      <span class="badge pine" id="cwFormBadge">图文 4P</span>
+    </div>
+
+    <!-- 当前认领的任务（没有任务时隐藏） -->
+    <div class="card tk-taskbar" id="cwTaskBar" hidden></div>
+
+    <div class="cw-layout">
+      <!-- 左栏：设置（贴住视口，生成按钮始终在手边） -->
+      <div class="cw-side">
+      <!-- ① 选题输入 -->
+      <div class="card hi-gold">
+        <div class="card-hd">
+          <span class="card-ttl">① 选题输入（雷达一键带入，或手动粘贴）</span>
+          <span class="badge" id="cwSrcBadge">未选择</span>
+        </div>
+        <div class="field">
+          <div class="field-lbl"><span>选题类型（决定用哪套标题模板）</span></div>
+          <select id="cwTopic" class="sel">
+            <option value="research">科研进展 / 论文解读</option>
+            <option value="industry">产业人物 / 公司动态</option>
+            <option value="debunk">打假辟谣 / 标题党拆解</option>
+            <option value="data">数据盘点 / 榜单</option>
+            <option value="policy">政策监管 / 医保</option>
+            <option value="other">其他</option>
+          </select>
+        </div>
+        <div class="field">
+          <div class="field-lbl"><span>从雷达已抓情报中挑选</span></div>
+          <select id="cwPick" class="sel"></select>
+        </div>
+        <div class="field">
+          <div class="field-lbl"><span>标题（可改写）</span></div>
+          <input id="cwTitle" class="inp" placeholder="如：3.5 万美元，芯片里养 20 万个活神经元" />
+        </div>
+        <div class="g2">
+          <div class="field"><div class="field-lbl"><span>日期</span></div><input id="cwDate" class="inp" placeholder="2026-12-10" /></div>
+          <div class="field"><div class="field-lbl"><span>信源</span></div><input id="cwSource" class="inp" placeholder="MIT News / STAT / 36氪" /></div>
+        </div>
+        <div class="field">
+          <div class="field-lbl"><span>一手原文链接</span></div>
+          <input id="cwUrl" class="inp" placeholder="https://..." />
+        </div>
+        <div class="field">
+          <div class="field-lbl"><span>事实摘要 / 爆料原文</span></div>
+          <textarea id="cwSummary" class="ta" rows="4" placeholder="粘贴原文摘要、论文结论或爆料内容。模型只会在此基础上写，不替你补事实。"></textarea>
+        </div>
+        <div class="field">
+          <div class="field-lbl"><span>已知信源 / 补充线索（选填）</span></div>
+          <input id="cwHints" class="inp" placeholder="如：Nature Biotechnology 2025-11；公司官网公告；DOI" />
+        </div>
+      </div>
+
+      <!-- ② 开工前必确认 -->
+      <div class="card hi-pine">
+        <div class="card-hd">
+          <span class="card-ttl">② 开工前必确认（缺则先问）</span>
+          <span class="badge pine">每次任务先核对</span>
+        </div>
+        <div class="field">
+          <div class="field-lbl"><span>发布形态</span></div>
+          <div class="g3" id="cwFormBtns">
+            <button type="button" class="btn btn-xs is-on" data-cwform="4p">图文 4P</button>
+            <button type="button" class="btn btn-xs" data-cwform="voice">口播短视频</button>
+            <button type="button" class="btn btn-xs" data-cwform="title">仅标题文案</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="field-lbl"><span>想要的风格</span></div>
+          <div class="cw-topic-grid" id="cwToneBtns">
+            <button type="button" class="btn btn-xs is-on" data-cwtone="safe">最稳合规</button>
+            <button type="button" class="btn btn-xs" data-cwtone="hook">强钩爆款</button>
+            <button type="button" class="btn btn-xs" data-cwtone="debunk">反转澄清</button>
+            <button type="button" class="btn btn-xs" data-cwtone="outrage">强情绪打假体</button>
+          </div>
+          <div class="cw-tone-note" id="cwToneNote"></div>
+        </div>
+        <details class="cw-more">
+          <summary>账号与发布状态 <span>处罚期 / 认证 / 挂件</span></summary>
+        <div class="g2">
+          <div class="field"><div class="field-lbl"><span>账号是否仍在处罚期</span></div>
+            <select id="cwPunish" class="sel"><option value="unknown">不确定</option><option value="yes">是</option><option value="no">否</option></select></div>
+          <div class="field"><div class="field-lbl"><span>违规查询有无未读处罚</span></div>
+            <select id="cwUnread" class="sel"><option value="unknown">不确定</option><option value="yes">有</option><option value="no">无</option></select></div>
+          <div class="field"><div class="field-lbl"><span>医疗健康认证</span></div>
+            <select id="cwCert" class="sel"><option value="none">无</option><option value="personal">个人医疗健康</option><option value="org">机构</option></select></div>
+          <div class="field"><div class="field-lbl"><span>抖店医疗经营资质</span></div>
+            <select id="cwShop" class="sel"><option value="none">无</option><option value="yes">有</option></select></div>
+          <div class="field"><div class="field-lbl"><span>是否挂商品 / 组件</span></div>
+            <select id="cwMount" class="sel"><option value="none">未挂</option><option value="yes">已挂</option></select></div>
+          <div class="field"><div class="field-lbl"><span>目标作品是否已被限流</span></div>
+            <select id="cwLimited" class="sel"><option value="unknown">不确定</option><option value="yes">已被限流 / 自见</option><option value="no">正常</option></select></div>
+        </div>
+        </details>
+        <div class="cw-actions">
+          <div class="flex-row">
+            <button type="button" id="cwGen" class="btn btn-gold btn-sm" style="flex:1;">用大模型生成全套交付物</button>
+            <button type="button" id="cwGenLocal" class="btn btn-sm" title="不调用模型，只按技能模板搭骨架">本地骨架</button>
+          </div>
+          <div class="agent-key-note" id="cwKeyNote"></div>
+        </div>
+      </div>
+      </div>
+
+      <!-- 右栏：交付物流 -->
+      <div class="cw-main">
+    <div id="cwStatus" class="cw-status" hidden></div>
+
+    <!-- 1 · 选题结论 -->
+    <div class="card">
+      <div class="card-hd">
+        <span class="card-ttl">1 · 选题结论（A / B / C 分级）</span>
+        <span class="badge" id="cwTierBadge">未分级</span>
+      </div>
+      <div class="cw-tier" id="cwTierBox">
+        <button type="button" class="cw-tier-btn tA" data-tier="A"><strong>A · 可做</strong><span>科技资讯 / 科研进展 / 产业人物的中立转述；无诊疗建议、无商品、无疗效承诺</span></button>
+        <button type="button" class="cw-tier-btn tB" data-tier="B"><strong>B · 改造后可做</strong><span>含医疗 / 器械 / 药物 / 疗效 / 名人背书；必须去医疗化、加信源与免责、不挂组件</span></button>
+        <button type="button" class="cw-tier-btn tC" data-tier="C"><strong>C · 当前阶段避免</strong><span>无资质直接推荐药品 / 器械 / 治疗方法 / 疗效个案；明确告知风险，不硬写</span></button>
+      </div>
+      <div class="field"><div class="field-lbl"><span>一句话理由</span></div><textarea id="cwTierReason" class="ta" rows="2"></textarea></div>
+      <div class="field"><div class="field-lbl"><span>主要风险点（每行一条）</span></div><textarea id="cwTierRisks" class="ta" rows="3"></textarea></div>
+    </div>
+
+    <!-- 2 · 事实核查表 -->
+    <div class="card">
+      <div class="card-hd">
+        <span class="card-ttl">2 · 事实核查表</span>
+        <div class="flex-row">
+          <span class="badge pine">关键事实至少 2 个独立来源</span>
+          <button type="button" id="cwAddFact" class="btn btn-xs">＋ 新增一行</button>
+        </div>
+      </div>
+      <div class="cw-note warn">⚠️ 模型<strong>不会联网查证</strong>，只能把没把握的标成「未证实」。下表每一行都要你自己去核对原文，再决定采用 / 限定 / 删除。信源级别：S1 一手（论文 / 官网 / 监管）· S2 权威二手 · S3 一般二手 · S4 不可采信。</div>
+      <div class="cw-facts">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:25%">关键事实</th>
+              <th style="width:26%">来源（机构 / 标题 / 日期 / URL）</th>
+              <th style="width:9%">级别</th>
+              <th style="width:16%">状态</th>
+              <th style="width:16%">文案处理</th>
+              <th style="width:8%"></th>
+            </tr>
+          </thead>
+          <tbody id="cwFactBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 3 · 标题四档 -->
+    <div class="card">
+      <div class="card-hd">
+        <span class="card-ttl">3 · 标题四档（点选一条作为封面主标题）</span>
+        <span class="badge" id="cwTitlePickBadge">未选</span>
+      </div>
+      <div class="cw-titles" id="cwTitleGrid"></div>
+    </div>
+
+    <!-- 4 · 4P 脚本 -->
+    <div class="card hi-gold">
+      <div class="card-hd">
+        <span class="card-ttl">4 · 4P 图文脚本</span>
+        <span class="badge pine">[圈] / [红线] 标注会被视频工坊直接渲染</span>
+      </div>
+      <div class="cw-note">每 P = <strong>1 个问句钩子（≤20 字）+ 1 段正文（70–95 字）+ 1 行画面提示</strong>。选中正文里的词再点按钮即可加标注；标签必须成对闭合。画面文字同样受合规约束。</div>
+      <div id="cwPScript" class="cw-ps"></div>
+      <div class="field" id="cwVoiceBox" hidden>
+        <div class="field-lbl"><span>口播稿（15–30 秒，每句 ≤15 字，前 3 秒出钩子）</span></div>
+        <textarea id="cwVoice" class="ta" rows="6" placeholder="不要把 4P 全文塞进 12 秒。一条只讲一个点。"></textarea>
+      </div>
+    </div>
+
+    <!-- 5 · 发布配套 -->
+    <div class="card">
+      <div class="card-hd"><span class="card-ttl">5 · 发布配套</span></div>
+      <div class="g2">
+        <div class="field"><div class="field-lbl"><span>发布文案（1–3 句）</span></div><textarea id="cwPubCaption" class="ta" rows="3"></textarea></div>
+        <div class="field">
+          <div class="field-lbl"><span>封面大字（≤12 字）</span><strong id="cwCoverCount">0 字</strong></div>
+          <input id="cwPubCover" class="inp" />
+        </div>
+      </div>
+      <div class="field"><div class="field-lbl"><span>话题标签（中性泛标签优先）</span></div><input id="cwPubTags" class="inp" placeholder="#AI科技 #前沿科技 #科技资讯 #AI" /></div>
+      <div class="field"><div class="field-lbl"><span>置顶评论（补信源 / 免责 / 抛选择题）</span></div><textarea id="cwPubPinned" class="ta" rows="2"></textarea></div>
+      <div class="field"><div class="field-lbl"><span>信源清单（每行一条：机构 + 标题 + URL）</span></div><textarea id="cwPubSources" class="ta" rows="3"></textarea></div>
+    </div>
+
+    <!-- 6 · 合规自检 -->
+    <div class="card hi-pine">
+      <div class="card-hd">
+        <span class="card-ttl">6 · 合规自检与发布建议</span>
+        <div class="flex-row">
+          <button type="button" id="cwScan" class="btn btn-gold btn-xs">🔍 扫描当前全部文案</button>
+          <button type="button" id="cwCopyAll" class="btn btn-xs">📋 复制全部交付物</button>
+        </div>
+      </div>
+      <div id="cwScanSummary" class="cw-note">尚未扫描。词表扫描只是辅助，不替代人工判断与平台最新规则。</div>
+      <div id="cwScanHits"></div>
+      <div class="sub-box">
+        <div class="card-ttl" style="font-size:12px;">发布前自检清单（逐条打勾）</div>
+        <div id="cwChecklist"></div>
+      </div>
+      <div class="field"><div class="field-lbl"><span>合规提醒 / 待用户确认项</span></div><textarea id="cwComplianceNotes" class="ta" rows="3"></textarea></div>
+      <div class="cw-redline">
+        <b>硬性红线（任何输出都不可违反）</b><br />
+        1. 不编造事件、数据、人物对话、名人背书、信源；不确定就标注或不写。<br />
+        2. 无医疗资质不输出诊断 / 治疗 / 用药 / 手术 / 康复建议，不承诺疗效，不推荐药品 / 器械 / 保健品，不引导购买或私信引流。<br />
+        3. 不用广告法绝对化用语（最、第一、国家级、根治、100%、无效退款）与虚假夸大宣传。<br />
+        4. 不标题党到失真、不造谣传谣、不恶意炒作热点、不侵犯隐私 / 肖像 / 著作权。<br />
+        5. 不把「有播放 / 过初筛」说成「合规安全」；不承诺申诉一定成功、不承诺流量结果。
+      </div>
+    </div>
+
+    <!-- 7 · 灌入视频工坊 -->
+    <div class="card hi-gold">
+      <div class="card-hd">
+        <span class="card-ttl">7 · 一键灌入视频工坊</span>
+        <span class="badge pine">4P → N 幕轮播</span>
+      </div>
+      <div class="cw-note">把 4P 脚本灌进视频工坊：每 P 变成一幕，正文里的 <code>[圈]</code> / <code>[红线]</code> 直接渲染成手绘圈注与红下划线，图注取画面提示，停留时长按字数自动估算（4–7.5 秒）。<strong>旧封面会被自动关闭</strong>，需要时到「🎬 封面片头」里重新开启；配图默认用内置示意图，请自行拖入真实素材。</div>
+      <div class="flex-row">
+        <button type="button" id="cwPush" class="btn btn-export btn-sm">🎬 灌入并跳到视频工坊</button>
+        <button type="button" id="cwPushStay" class="btn btn-sm">灌入但不跳转</button>
+      </div>
+    </div>
+
+      </div>
+  </div>
+</section>
+
+<!-- ==================== 弹窗：素材库 / 工程 ==================== -->
+<div id="modalAssets" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+  <div class="as-panel">
+    <div class="as-head">
+      <div class="as-title">🗂 素材库 <span class="as-hint">文件存在服务端，刷新不丢</span></div>
+      <div class="flex-row">
+        <button type="button" id="asUpload" class="btn btn-gold btn-xs">⬆ 上传到素材库</button>
+        <input type="file" id="asFile" multiple hidden />
+        <button type="button" id="asClose" class="btn btn-xs">✕</button>
+      </div>
+    </div>
+    <div id="asTabs" class="as-tabs"></div>
+    <div id="asApplyHint" class="as-note"></div>
+    <div id="asGrid" class="as-grid"></div>
+  </div>
+</div>
+
+<div id="modalProjects" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+  <div class="as-panel">
+    <div class="as-head">
+      <div class="as-title">📁 工程 <span class="as-hint">存服务端，素材只存引用</span></div>
+      <button type="button" id="pjClose" class="btn btn-xs">✕</button>
+    </div>
+    <div class="as-note">当前工程：<span id="pjCurrent">尚未保存过工程</span></div>
+    <div class="flex-row">
+      <input id="pjName" class="inp" placeholder="工程名" style="flex:1;" />
+      <button type="button" id="pjSave" class="btn btn-gold btn-sm">💾 保存当前工程</button>
+    </div>
+    <div id="pjList" class="pj-list"></div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗：登录 / 注册 ==================== -->
+<div id="modalAuth" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+  <div class="as-panel" style="max-width:420px;">
+    <div class="as-head">
+      <div class="as-title">账号</div>
+      <button type="button" id="authClose" class="btn btn-xs">✕</button>
+    </div>
+    <div class="as-tabs" id="authTabs">
+      <button type="button" class="btn btn-xs is-on" data-authmode="login">登录</button>
+      <button type="button" class="btn btn-xs" data-authmode="register">注册</button>
+    </div>
+    <div class="field">
+      <div class="field-lbl"><span>用户名</span></div>
+      <input id="authUser" class="inp" placeholder="2–24 个字符" autocomplete="username" />
+    </div>
+    <div class="field">
+      <div class="field-lbl"><span>密码</span></div>
+      <input id="authPass" type="password" class="inp" placeholder="至少 6 位" autocomplete="current-password" />
+    </div>
+    <div class="as-note" id="authNote">第一个注册的账号自动成为管理员。注册即送启动积分，够入盟。</div>
+    <div id="authMsg" class="cw-status" hidden></div>
+    <div class="flex-row">
+      <button type="button" id="authSubmit" class="btn btn-gold btn-sm" style="flex:1;">登录</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== 弹窗：账号与积分 ==================== -->
+<div id="modalAcct" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+  <div class="as-panel" style="max-width:560px;">
+    <div class="as-head">
+      <div class="as-title">账号与积分</div>
+      <button type="button" id="acctClose" class="btn btn-xs">✕</button>
+    </div>
+    <div id="acctInfo" class="as-note"></div>
+    <div class="sub-box">
+      <div class="card-ttl" style="font-size:12px;">积分明细</div>
+      <div id="acctLedger" class="tk-ledger"></div>
+    </div>
+    <div class="sub-box" id="acctAdminBox" hidden>
+      <div class="card-ttl" style="font-size:12px;">给用户发积分（管理员）</div>
+      <div class="flex-row">
+        <select id="grantUser" class="sel" style="flex:1;"></select>
+        <input id="grantAmount" class="inp" placeholder="100" style="width:110px;" />
+        <button type="button" id="grantBtn" class="btn btn-gold btn-xs">发放</button>
+      </div>
+      <div id="grantMsg" class="as-note"></div>
+    </div>
+    <div class="flex-row">
+      <button type="button" id="acctLogout" class="btn btn-sm">退出登录</button>
+    </div>
+  </div>
+</div>

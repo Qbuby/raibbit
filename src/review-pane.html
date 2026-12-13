@@ -1,0 +1,77 @@
+          <!-- ==================== TAB: ✅ 审核台（一键出片的落地页） ==================== -->
+          <div id="tab-review" class="tab-pane">
+            <div class="card hi-gold">
+              <div class="card-hd">
+                <span class="card-ttl">① 标题（选一档，或直接改）</span>
+                <span class="badge" id="rvTitleBadge">—</span>
+              </div>
+              <div id="rvTitleList" class="rv-title-list"></div>
+              <div class="field">
+                <div class="field-lbl"><span>主标题（画布上方大字）</span><strong id="rvTitleCount">0 字</strong></div>
+                <input id="rvTitleInput" class="inp" placeholder="15–25 字，前 12 字出钩子" />
+              </div>
+            </div>
+
+            <div class="card hi-pine">
+              <div class="card-hd">
+                <span class="card-ttl">② 文案（每 P 一个钩子 + 一段正文）</span>
+                <span class="badge pine" id="rvPCount">0 P</span>
+              </div>
+              <div class="cw-note">钩子会渲染成正文首行的红字。选中正文里的词，点按钮加 <code>[圈]</code> / <code>[红线]</code> 标注。</div>
+              <div id="rvPList" class="rv-p-list"></div>
+              <div class="flex-row">
+                <button type="button" id="rvAddP" class="btn btn-xs">＋ 新增一 P（最多 4）</button>
+                <button type="button" id="rvGoCopyTab" class="btn btn-xs btn-pine">去「文案与标注」精修 →</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-hd">
+                <span class="card-ttl">③ 封面</span>
+                <span class="badge" id="rvCoverBadge">未生成</span>
+              </div>
+              <div class="cov-upload-grid">
+                <div class="rv-cover-actions">
+                  <button type="button" id="rvBtnGenCover" class="btn btn-gold btn-sm">🎨 AI 重新生成</button>
+                  <button type="button" id="rvBtnUploadCover" class="btn btn-sm">📤 上传封面</button>
+                  <input type="file" id="rvCoverFile" accept="image/png,image/jpeg,image/webp,image/*" hidden />
+                  <button type="button" id="rvBtnClearCover" class="btn btn-danger btn-sm">🗑 清除</button>
+                </div>
+                <div class="cov-thumb">
+                  <img id="rvCoverImg" alt="封面预览" />
+                  <div id="rvCoverEmpty" class="cov-thumb-empty">未生成封面</div>
+                  <span id="rvCoverMeta" class="cov-thumb-meta">—</span>
+                </div>
+              </div>
+              <div class="sw-row">
+                <div>
+                  <div class="sw-ttl">启用封面片头</div>
+                  <div class="sw-sub">封面只做片头，主标题仍由正片显示（AI 封面不带字）</div>
+                </div>
+                <label class="toggle"><input type="checkbox" id="rvChkCover" /><span class="toggle-rail"></span></label>
+              </div>
+              <div class="field">
+                <div class="field-lbl"><span>封面停留时长</span><strong id="rvCoverDurVal">1.5 秒</strong></div>
+                <input type="range" id="rvCoverDur" min="0" max="5" step="0.1" value="1.5" />
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-hd">
+                <span class="card-ttl">④ 发布前必看</span>
+                <button type="button" id="rvBtnScan" class="btn btn-xs btn-gold">🔍 重新扫描</button>
+              </div>
+              <div id="rvScanSummary" class="cw-note">尚未扫描</div>
+              <div id="rvScanHits"></div>
+              <div id="rvFacts" class="rv-facts"></div>
+            </div>
+
+            <div class="card hi-gold">
+              <div class="card-hd"><span class="card-ttl">⑤ 出片</span></div>
+              <div class="cw-note">审核没问题就导出。字体、标注样式、配图、音频这些细活，切到其它标签改。</div>
+              <div class="flex-row">
+                <button type="button" id="rvBtnExport" class="btn btn-export btn-sm" style="flex:1;">⏺ 导出视频</button>
+                <button type="button" id="rvBtnGoCopy" class="btn btn-sm">回文案工坊</button>
+              </div>
+            </div>
+          </div>
