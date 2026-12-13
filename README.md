@@ -39,6 +39,7 @@ node server/index.mjs     # 起服务 → http://127.0.0.1:8787
 | `RAIBBIT_DATA` | 运行时数据目录 | `server/data` |
 | `RAIBBIT_SKILL_DIR` | 技能目录 | 仓库内 `skills/douyin-viral-news` |
 | `RAIBBIT_FREE_TOPUP` | 内测免费充值开关 | `1`（开）；设成 `0` 关闭充值入口 |
+| `RAIBBIT_HOST` | 监听地址 | `127.0.0.1`（仅本机）；对外服务设 `0.0.0.0` |
 | `RAIBBIT_FFMPEG` | 配乐转码用的 ffmpeg | `~/.raea/bin/ffmpeg.exe` → PATH |
 | `RAEA_BIN` | raea 可执行文件 | `~/.raea/bin/raea.exe` → PATH |
 

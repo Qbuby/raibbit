@@ -504,8 +504,10 @@ server.on("clientError", (err, socket) => {
   try { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); } catch (e) { try { socket.destroy(); } catch (e2) { /* 已断开 */ } }
 });
 
-server.listen(PORT, "127.0.0.1", () => {
-  console.log(`Raibbit 服务端已启动： http://127.0.0.1:${PORT}`);
+// 监听地址：默认只听本机（单机自用最安全）；要对外提供服务时设 RAIBBIT_HOST=0.0.0.0
+const HOST = process.env.RAIBBIT_HOST || "127.0.0.1";
+server.listen(PORT, HOST, () => {
+  console.log(`Raibbit 服务端已启动： http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}${HOST === "0.0.0.0" ? "（已对外监听）" : ""}`);
   console.log(`数据目录： ${DATA}`);
   console.log(`前端文件： ${WEB_FILE}`);
   // 代码动画模板的缩略图在后台预热（每张十几秒），不耽误启动
