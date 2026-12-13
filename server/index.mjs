@@ -7,7 +7,7 @@ import { join, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAssetStore, ASSET_TYPES } from "./store/assets.mjs";
 import { createProjectStore } from "./store/projects.mjs";
-import { createUserStore, DEFAULT_REWARD, MEMBER_FEE } from "./store/users.mjs";
+import { createUserStore, DEFAULT_REWARD, FREE_TOPUP, MEMBER_FEE, TOPUP_DAILY_CAP, TOPUP_OPTIONS } from "./store/users.mjs";
 import { createTaskStore } from "./store/tasks.mjs";
 import { createSessions, hashPassword, tokenFromReq, verifyPassword } from "./lib/auth.mjs";
 import { findRaea } from "./lib/raea.mjs";
@@ -172,6 +172,29 @@ async function route(req, res, url) {
     const body = await readJson(req);
     const { user } = await users.adjust(body.userId, Number(body.amount), body.reason || "admin-grant", body.ref || "");
     return sendJson(res, 200, { user: users.pub(user) });
+  }
+
+  // 内测期免费充值：不走支付，直接入账。只允许固定档位 + 单日上限。
+  // 关闭方式：环境变量 RAIBBIT_FREE_TOPUP=0（见 store/users.mjs 的 FREE_TOPUP）。
+  if (p === "/api/credits/topup" && method === "GET") {
+    const u = await requireUser(req);
+    return sendJson(res, 200, {
+      enabled: FREE_TOPUP,
+      options: TOPUP_OPTIONS,
+      dailyCap: TOPUP_DAILY_CAP,
+      today: await users.topupToday(u.id)
+    });
+  }
+
+  if (p === "/api/credits/topup" && method === "POST") {
+    const u = await requireUser(req);
+    const body = await readJson(req);
+    try {
+      const r = await users.freeTopup(u.id, body.amount);
+      return sendJson(res, 200, { user: users.pub(r.user), charged: r.entry.delta, today: r.today });
+    } catch (e) {
+      return sendJson(res, e.status || 400, { error: e.message, code: e.code, today: e.today, cap: e.cap });
+    }
   }
 
   if (p === "/api/users" && method === "GET") {

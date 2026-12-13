@@ -474,20 +474,78 @@
   }
 
   /* ---------------------------------------------------------------- 账号弹窗 */
+  const REASON_LABEL = {
+    signup: "注册赠送", "alliance-fee": "入盟费", "task-reward": "任务奖励",
+    "admin-grant": "管理员发放", topup: "充值（内测免费）"
+  };
+
+  function renderAcctInfo() {
+    const u = state.user;
+    if (!u) return;
+    $("acctInfo").innerHTML = `${esc(u.username)}（${u.role === "admin" ? "管理员" : "成员"}）· 余额 <b>${u.credits}</b> 积分 · ${u.isMember ? `联盟成员（${esc(String(u.memberSince).slice(0, 10))} 入盟）` : "未入盟"}`;
+  }
+
+  async function loadTopup() {
+    const box = $("acctTopupBox");
+    if (!box) return;
+    const msg = $("acctTopupMsg");
+    try {
+      const r = await api("/api/credits/topup");
+      if (!r.enabled) { box.hidden = true; return; }
+      box.hidden = false;
+      $("acctTopupOptions").innerHTML = (r.options || []).map((n) =>
+        `<button type="button" class="btn btn-gold btn-xs" data-topup="${n}">+${n} 积分</button>`).join("");
+      const left = Math.max(0, (r.dailyCap || 0) - (r.today || 0));
+      msg.textContent = `今天已充 ${r.today || 0} 积分，单日上限 ${r.dailyCap}（还可充 ${left}）`;
+      msg.className = "as-note";
+    } catch (e) {
+      box.hidden = true;
+    }
+  }
+
+  async function doTopup(amount) {
+    const msg = $("acctTopupMsg");
+    msg.className = "as-note";
+    msg.textContent = "充值中…";
+    try {
+      const r = await api("/api/credits/topup", { method: "POST", body: JSON.stringify({ amount }) });
+      state.user = r.user;
+      renderAccount();
+      renderAcctInfo();
+      await loadTopup();
+      await loadLedger();
+      toast(`已到账 ${r.charged} 积分（内测免费）`, "ok");
+    } catch (e) {
+      msg.className = "as-note mk-warn";
+      msg.textContent = e.message || "充值失败";
+    }
+  }
+
+  async function loadLedger() {
+    const u = state.user;
+    if (!u) return;
+    $("acctLedger").innerHTML = '<div class="tk-empty">读取中…</div>';
+    try {
+      const r = await api(`/api/users/${u.id}/ledger`);
+      const rows = r.entries || [];
+      $("acctLedger").innerHTML = rows.length
+        ? rows.slice().reverse().map((e) => `<div class="tk-led"><span class="${e.delta > 0 ? "pos" : "neg"}">${e.delta > 0 ? "+" : ""}${e.delta}</span><span>${esc(REASON_LABEL[e.reason] || e.reason)}</span><span class="tk-led-at">${esc(String(e.at).slice(5, 16).replace("T", " "))}</span></div>`).join("")
+        : '<div class="tk-empty">还没有积分记录。</div>';
+    } catch (e) {
+      $("acctLedger").innerHTML = '<div class="tk-empty">读取失败。</div>';
+    }
+  }
+
   function openAcct() {
     const u = state.user;
     if (!u) return openAuth("login");
-    $("acctInfo").innerHTML = `${esc(u.username)}（${u.role === "admin" ? "管理员" : "成员"}）· 余额 <b>${u.credits}</b> 积分 · ${u.isMember ? `联盟成员（${esc(String(u.memberSince).slice(0, 10))} 入盟）` : "未入盟"}`;
+    renderAcctInfo();
     $("acctAdminBox").hidden = u.role !== "admin";
-    $("acctLedger").innerHTML = '<div class="tk-empty">读取中…</div>';
+    $("acctTopupMsg").textContent = "";
     const m = $("modalAcct");
     m.classList.remove("hidden"); m.classList.add("flex");
-    api(`/api/users/${u.id}/ledger`).then((r) => {
-      const rows = r.entries || [];
-      $("acctLedger").innerHTML = rows.length
-        ? rows.slice().reverse().map((e) => `<div class="tk-led"><span class="${e.delta > 0 ? "pos" : "neg"}">${e.delta > 0 ? "+" : ""}${e.delta}</span><span>${esc(e.reason)}</span><span class="tk-led-at">${esc(String(e.at).slice(5, 16).replace("T", " "))}</span></div>`).join("")
-        : '<div class="tk-empty">还没有积分记录。</div>';
-    }).catch(() => { $("acctLedger").innerHTML = '<div class="tk-empty">读取失败。</div>'; });
+    loadTopup();
+    loadLedger();
     if (u.role === "admin") {
       api("/api/users").then((r) => {
         $("grantUser").innerHTML = (r.items || []).map((x) => `<option value="${esc(x.id)}">${esc(x.username)}（${x.credits} 积分${x.isMember ? " · 成员" : ""}）</option>`).join("");
@@ -591,6 +649,13 @@
     on("tkBtnGenAngles", "click", genAngles);
     on("tkBtnPubTip", "click", pubFromTip);
     on("tkBtnCreate", "click", createManual);
+
+    // 内测期免费充值
+    const topupBox = $("acctTopupOptions");
+    if (topupBox) topupBox.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-topup]");
+      if (b) doTopup(Number(b.dataset.topup));
+    });
 
     // 管理员发积分
     on("grantBtn", "click", async () => {

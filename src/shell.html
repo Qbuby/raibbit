@@ -560,6 +560,13 @@
       <button type="button" id="acctClose" class="btn btn-xs">✕</button>
     </div>
     <div id="acctInfo" class="as-note"></div>
+    <!-- 内测期免费充值：不走支付。服务端 RAIBBIT_FREE_TOPUP=0 时整块不显示 -->
+    <div class="sub-box" id="acctTopupBox" hidden>
+      <div class="card-ttl" style="font-size:12px;">充值积分 <span class="badge pine" id="acctTopupTag">内测免费</span></div>
+      <div class="as-note">内测期间充值不需要实际付款，点一下就到账。正式上线后会换成真实支付。</div>
+      <div class="flex-row" id="acctTopupOptions"></div>
+      <div class="as-note" id="acctTopupMsg"></div>
+    </div>
     <div class="sub-box">
       <div class="card-ttl" style="font-size:12px;">积分明细</div>
       <div id="acctLedger" class="tk-ledger"></div>

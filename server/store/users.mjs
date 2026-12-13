@@ -9,6 +9,17 @@ export const MEMBER_FEE = 100;        // 一次性入盟费
 export const SIGNUP_CREDITS = 120;    // 注册赠送的启动积分（够入盟 + 少量试错）
 export const DEFAULT_REWARD = 60;     // 交付被采纳的默认奖励
 
+/**
+ * 内测期免费充值：用户可以自助领积分，不走支付。
+ * 上线前把环境变量 RAIBBIT_FREE_TOPUP 设成 0（或删掉这个变量并改下面的默认值）即可关掉，
+ * 关闭后 /api/credits/topup 返回 403，前端也不显示充值入口。
+ */
+export const FREE_TOPUP = String(process.env.RAIBBIT_FREE_TOPUP ?? "1") !== "0";
+/** 内测期可选的充值档位（积分）。上线接支付时换成真实商品。 */
+export const TOPUP_OPTIONS = [100, 300, 1000];
+/** 单人单日免费充值上限，防止手滑点爆账本 */
+export const TOPUP_DAILY_CAP = 3000;
+
 const fail = (status, message, extra) => Object.assign(new Error(message), { status, ...(extra || {}) });
 const newId = (prefix) => prefix + randomUUID().replace(/-/g, "").slice(0, 20);
 const nowIso = () => new Date().toISOString();
@@ -130,6 +141,36 @@ export function createUserStore(dataDir) {
         ledger.push({ id: newId("c_"), userId, delta: -MEMBER_FEE, reason: "alliance-fee", ref: "", at: nowIso() });
         await persist();
         return { user, charged: MEMBER_FEE };
+      });
+    },
+
+    /** 今天已经免费充了多少（按账本里 reason=topup 的记录统计，本地日期） */
+    async topupToday(userId) {
+      await ensure();
+      const day = nowIso().slice(0, 10);
+      return ledger
+        .filter((e) => e.userId === userId && e.reason === "topup" && String(e.at).slice(0, 10) === day)
+        .reduce((s, e) => s + e.delta, 0);
+    },
+
+    /** 内测期免费充值：不走支付，直接入账，但只允许固定档位、且有单日上限 */
+    async freeTopup(userId, amount) {
+      await ensure();
+      if (!FREE_TOPUP) throw fail(403, "内测免费充值已关闭", { code: "topup-closed" });
+      const n = Math.round(Number(amount) || 0);
+      if (!TOPUP_OPTIONS.includes(n)) throw fail(400, `只能充固定档位：${TOPUP_OPTIONS.join(" / ")}`, { code: "bad-amount" });
+      return serial(async () => {
+        const user = index.find((u) => u.id === userId);
+        if (!user) throw fail(404, "用户不存在");
+        const today = await this.topupToday(userId);
+        if (today + n > TOPUP_DAILY_CAP) {
+          throw fail(429, `今天已免费充 ${today} 积分，单日上限 ${TOPUP_DAILY_CAP}，明天再来`, { code: "topup-cap", today, cap: TOPUP_DAILY_CAP });
+        }
+        user.credits += n;
+        const entry = { id: newId("c_"), userId, delta: n, reason: "topup", ref: "free-beta", at: nowIso() };
+        ledger.push(entry);
+        await persist();
+        return { user, entry, today: today + n };
       });
     }
   };

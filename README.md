@@ -38,6 +38,7 @@ node server/index.mjs     # 起服务 → http://127.0.0.1:8787
 | `PORT` | 监听端口 | `8787` |
 | `RAIBBIT_DATA` | 运行时数据目录 | `server/data` |
 | `RAIBBIT_SKILL_DIR` | 技能目录 | 仓库内 `skills/douyin-viral-news` |
+| `RAIBBIT_FREE_TOPUP` | 内测免费充值开关 | `1`（开）；设成 `0` 关闭充值入口 |
 | `RAIBBIT_FFMPEG` | 配乐转码用的 ffmpeg | `~/.raea/bin/ffmpeg.exe` → PATH |
 | `RAEA_BIN` | raea 可执行文件 | `~/.raea/bin/raea.exe` → PATH |
 
@@ -48,6 +49,8 @@ node server/index.mjs     # 起服务 → http://127.0.0.1:8787
 - **门禁在服务端**：未入盟 / 未登录的会话调 `GET /api/tasks` 时，响应里**不含 `summary` 字段**。
 - 爆料雷达页只对管理员可见（非管理员浏览器里不会跑抓取，拿不到摘要）。
 - 积分账本 `server/data/users/credits.json` 只追加，每笔发放/扣费可审计。
+- **内测期充值免费**：账号弹窗里可自助充 100 / 300 / 1000 积分，不走支付，单人单日上限 3000。
+  上线前把环境变量 `RAIBBIT_FREE_TOPUP` 设成 `0` 即可关闭（接口返回 403，前端入口消失）。
 
 测试账号（本地数据，克隆后不存在）请自行注册。
 
