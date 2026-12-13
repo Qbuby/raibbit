@@ -894,25 +894,48 @@ ${USER_SCHEMA}
   }
 
   /** 调模型产出全套交付物（返回解析后的对象）；文案工坊按钮与一键出片共用 */
+  let llmAbort = null;          // 当前这次生成的取消器（点「取消」时 abort）
   async function callLlmDeliverables(onProgress) {
     await loadSkill();
     // 技能原文优先：模型照账号偏好与公式写，而不是只凭内置摘要
     const sys = skillText
       ? `${SYSTEM_PROMPT}\n\n【以下是你所属账号的技能原文（douyin-viral-news），与上面的规则冲突时以原文为准】${skillText}`
       : SYSTEM_PROMPT;
-    const res = await window.RadarBridge.streamChat(
-      [
-        { role: "system", content: sys },
-        { role: "user", content: buildUserPrompt() }
-      ],
-      {
-        maxTokens: 4096,
-        temperature: 0.45,
-        timeoutMs: 120000,
-        onReasoning: (n, ms) => { if (onProgress) onProgress("reasoning", n, ms); },
-        onToken: (partial, ms) => { if (onProgress) onProgress("token", partial, ms); }
-      }
-    );
+
+    // 底层的 streamChat 只有「空闲超时」（每收到一个包就重置 120s），
+    // 模型慢悠悠吐字时永远不会超时 —— 这里在外面再加一道总时限和手动取消。
+    const TOTAL_MS = 90000;
+    const started = Date.now();
+    const elapsed = () => Date.now() - started;
+    let timedOut = false;
+    const ac = new AbortController();
+    llmAbort = ac;
+    const timer = setTimeout(() => { timedOut = true; ac.abort(); }, TOTAL_MS);
+
+    const res = await Promise.race([
+      window.RadarBridge.streamChat(
+        [
+          { role: "system", content: sys },
+          { role: "user", content: buildUserPrompt() }
+        ],
+        {
+          maxTokens: 4096,
+          temperature: 0.45,
+          timeoutMs: 120000,
+          onReasoning: (n, ms) => { if (onProgress) onProgress("reasoning", n, ms, elapsed()); },
+          onToken: (partial, ms) => { if (onProgress) onProgress("token", partial, ms, elapsed()); }
+        }
+      ),
+      // 外层取消/总时限：底层那次的请求不会真的断开，但这里先返回，界面不再卡着
+      new Promise((_, reject) => {
+        ac.signal.addEventListener("abort", () => {
+          reject(new Error(timedOut
+            ? `生成超过 ${Math.round(TOTAL_MS / 1000)} 秒仍没完成，已自动中止。模型可能太慢或网络不稳，点「重试」再试一次。`
+            : "已取消生成"));
+        });
+      })
+    ]).finally(() => { clearTimeout(timer); if (llmAbort === ac) llmAbort = null; });
+
     return { obj: extractJsonObject(res.content), ms: res.ms, ttftMs: res.ttftMs };
   }
 
@@ -930,19 +953,26 @@ ${USER_SCHEMA}
 
     store.busy = true;
     const btn = $("cwGen");
+    const cancel = $("cwCancel");
     btn.disabled = true;
     btn.textContent = "⏳ 生成中...";
+    if (cancel) cancel.hidden = false;
     setStatus("⏳ 正在按技能 7 步流程生成全套交付物（选题分级 → 事实核查 → 四档标题 → 4P → 发布配套）…", "run");
 
     try {
       let first = false;
-      const { obj, ms, ttftMs } = await callLlmDeliverables((kind, a, b) => {
+      // 取消 / 超时后，底层那次请求的回调还会晚到几秒；runId 对不上就丢弃，别把「已取消」覆盖掉
+      const runId = (genWithLlm.runId = (genWithLlm.runId || 0) + 1);
+      const { obj, ms, ttftMs } = await callLlmDeliverables((kind, a, b, usedMs) => {
+        if (genWithLlm.runId !== runId || !store.busy) return;
+        // 进度里带上已用时间：卡住时用户能看出「还在跑」还是「停住了」
+        const used = ((usedMs || 0) / 1000).toFixed(0);
         if (kind === "reasoning") {
-          if (!first) setStatus(`🧠 已接通（首包 ${b}ms）· 思考中（${a} 字）…`, "run");
+          if (!first) setStatus(`🧠 已接通（首包 ${b}ms）· 思考中（${a} 字 · 已用 ${used}s）…`, "run");
         } else {
           first = true;
           const tail = String(a).slice(-160).replace(/</g, "&lt;");
-          setStatus(`⚡ 流式输出中（首字 ${b}ms · 已 ${String(a).length} 字）…\n${tail}`, "run");
+          setStatus(`⚡ 流式输出中（首字 ${b}ms · 已 ${String(a).length} 字 · 已用 ${used}s）…\n${tail}`, "run");
         }
       });
 
@@ -951,12 +981,16 @@ ${USER_SCHEMA}
       setStatus(`✅ <strong>全套交付物已生成</strong>（首字 ${ttftMs}ms · 总耗时 ${(ms / 1000).toFixed(1)}s）。合规扫描：高危 ${scan.high} 项、待确认 ${scan.review} 项。<strong>事实核查表请自己联网复核后再发布。</strong>`);
       toast("交付物已生成，请先看选题分级与核查表", "ok");
     } catch (err) {
-      setStatus(`❌ <strong>生成失败</strong>：${esc(err.message)}`, "err");
-      toast("生成失败，见上方报错", "err");
+      const cancelled = /已取消/.test(err.message || "");
+      setStatus(cancelled
+        ? "⏹ 已取消生成。什么都没改，可以调完提示词再点一次。"
+        : `❌ <strong>生成失败</strong>：${esc(err.message)}`, cancelled ? "" : "err");
+      toast(cancelled ? "已取消" : "生成失败，见上方报错", cancelled ? "info" : "err");
     } finally {
       store.busy = false;
       btn.disabled = false;
       btn.textContent = "🧠 用大模型生成全套交付物";
+      if (cancel) cancel.hidden = true;
     }
   }
 
@@ -1238,6 +1272,8 @@ ${USER_SCHEMA}
 
     // 生成
     $("cwGen").addEventListener("click", genWithLlm);
+    const cwCancel = $("cwCancel");
+    if (cwCancel) cwCancel.addEventListener("click", () => { if (llmAbort) llmAbort.abort(); });
     $("cwGenLocal").addEventListener("click", genLocal);
 
     // 灌入
