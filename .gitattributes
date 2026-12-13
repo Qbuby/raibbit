@@ -1,0 +1,12 @@
+# 两个原型与技能原文是构建期按行匹配的输入：必须保持 LF，
+# 否则 Windows 检出时转成 CRLF 会让 build.mjs 的行级断言全部失配。
+vendor/*.html text eol=lf
+skills/** text eol=lf
+build.mjs text eol=lf
+src/** text eol=lf
+server/**/*.mjs text eol=lf
+tools/** text eol=lf
+*.tsx text eol=lf
+*.json text eol=lf
+*.css text eol=lf
+*.md text eol=lf
