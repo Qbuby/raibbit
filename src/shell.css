@@ -554,6 +554,7 @@
 }
 .rd-seg-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .rd-seg-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.rd-seg-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 #view-radar .rd-seg [data-topic],
 #view-radar .rd-seg [data-days],
 #view-radar .rd-seg [data-preset] {
@@ -568,6 +569,8 @@
 #view-radar .rd-seg [class*="bg-gold/20"] {
   background: #26262a; border-color: var(--border-hi); color: var(--txt-main);
 }
+.rd-seg-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) { .rd-seg-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .rd-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 #view-radar .rd-date { height: 32px; padding: 0 10px; font-family: var(--font-mono); font-size: 12px; }
 

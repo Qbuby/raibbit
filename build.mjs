@@ -165,11 +165,13 @@ function buildRadarBody() {
         </div>
         <div class="rd-set">
           <div class="rd-set-lbl">时间范围<span class="rd-set-hint">点预设，或自己选起止日期</span></div>
-          <div class="rd-seg rd-seg-4">
+          <div class="rd-seg rd-seg-6">
             <button type="button" data-days="3" class="day-preset">近 3 天</button>
-            <button type="button" data-days="7" class="day-preset bg-gold/20">近 7 天</button>
-            <button type="button" data-days="14" class="day-preset">近 14 天</button>
+            <button type="button" data-days="7" class="day-preset">近 7 天</button>
             <button type="button" data-days="30" class="day-preset">近 30 天</button>
+            <button type="button" data-days="90" class="day-preset">近 3 个月</button>
+            <button type="button" data-days="180" class="day-preset">近半年</button>
+            <button type="button" data-days="365" class="day-preset bg-gold/20">近一年</button>
           </div>
           <div class="rd-dates">
             <input id="inpStartDate" type="date" class="rd-date" />
@@ -293,6 +295,38 @@ radarScript = mustRe(radarScript,
           return;
         }`,
   "radar empty state");
+
+// 6.5) 时间范围放宽到近一年，并按范围放大各信源取数上限。
+//      RSS 源只给最近几十条，放宽日期对它们收益有限；搜索型信源（Google News / GDELT / HN /
+//      Europe PMC / ClinicalTrials）按时间范围检索，放宽后能真正多出内容。
+radarScript = must(radarScript, "        setDatePreset(7);", "        setDatePreset(365);", "radar 默认时间范围");
+radarScript = must(radarScript,
+  '          btn.addEventListener("click", () => setDatePreset(Number(btn.dataset.days) || 7));',
+  '          btn.addEventListener("click", () => setDatePreset(Number(btn.dataset.days) || 365));',
+  "radar 预设点击兜底");
+radarScript = must(radarScript,
+  "      async function fetchRssGroup(feeds, startStr, endStr, topic, customKw, strictMode, maxPerFeed = 8) {",
+  "      async function fetchRssGroup(feeds, startStr, endStr, topic, customKw, strictMode, maxPerFeed = 8) {\n" +
+  "        // 时间范围放宽后，每源 4–8 条会成为瓶颈：按范围大小放大上限（最多 60）\n" +
+  "        const spanDays = Math.max(1, Math.round((new Date(endStr) - new Date(startStr)) / 86400000));\n" +
+  "        maxPerFeed = Math.max(maxPerFeed, Math.min(60, Math.round(8 + spanDays / 6)));",
+  "radar RSS 取数上限");
+radarScript = must(radarScript, "&hitsPerPage=10`;", "&hitsPerPage=40`;", "radar HN 条数");
+radarScript = must(radarScript, "&mode=ArtList&maxrecords=18&", "&mode=ArtList&maxrecords=60&", "radar GDELT maxrecords");
+radarScript = must(radarScript, "&resultType=core&pageSize=12&", "&resultType=core&pageSize=40&", "radar EuropePMC 条数");
+radarScript = must(radarScript, "&sort=LastUpdatePostDate:desc&pageSize=10&", "&sort=LastUpdatePostDate:desc&pageSize=40&", "radar ClinicalTrials 条数");
+radarScript = must(radarScript,
+  '        return arts.filter((a) => !strictMode || isStrictOnTopic(a.title || "", topic, customKw)).slice(0, 12).map((a, idx) => {',
+  '        return arts.filter((a) => !strictMode || isStrictOnTopic(a.title || "", topic, customKw)).slice(0, 40).map((a, idx) => {',
+  "radar GDELT 截断");
+radarScript = must(radarScript,
+  "        }).slice(0, 10).map((it, idx) => normalizeItem({",
+  "        }).slice(0, 30).map((it, idx) => normalizeItem({",
+  "radar Reddit 条数");
+radarScript = must(radarScript,
+  ".slice(0, 10).map((p, idx) => normalizeItem({",
+  ".slice(0, 30).map((p, idx) => normalizeItem({",
+  "radar bioRxiv 条数");
 
 // 7) 情报卡片与状态行里的表情去掉（这一段只有界面模板，没有信源名 / 关键词）
 {
