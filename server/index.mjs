@@ -185,17 +185,30 @@ async function route(req, res, url) {
     return sendJson(res, 200, { entries: await users.ledger(m[1]) });
   }
 
-  // ---- 任务（= 爆料）----
-  // 门禁在这里生效：非成员 / 未登录时服务端就不下发摘要，只给标题
+  // ---- 任务（= 爆料的一个解读角度）----
+  // 门禁在这里生效：非成员 / 未登录时服务端就不下发摘要与角度细节，只给标题和角度钩子
+  // scope=market 只给待认领（认领完就从大厅消失）；mine 要登录；review 要管理员
   if (p === "/api/tasks" && method === "GET") {
     const u = await currentUser(req);
+    const scope = q(url, "scope") || "market";
+    if (scope === "mine" && !u) return sendJson(res, 401, { error: "请先登录", code: "not-logged-in" });
+    if (scope === "review" && (!u || u.role !== "admin")) return sendJson(res, 403, { error: "只有管理员可以看待审列表", code: "not-admin" });
     const full = Boolean(u && (u.memberSince || u.role === "admin"));
-    return sendJson(res, 200, { items: await tasks.list(full), full, memberFee: MEMBER_FEE });
+    const items = await tasks.list({ full, scope, userId: u ? u.id : "" });
+    return sendJson(res, 200, { items, full, scope, memberFee: MEMBER_FEE });
   }
 
   if (p === "/api/tasks" && method === "POST") {
     await requireAdmin(req);
     return sendJson(res, 201, { task: await tasks.create(await readJson(req)) });
+  }
+
+  // 一条爆料按解读角度拆成 N 个任务（幂等：同 tipId 不重复创建）
+  if (p === "/api/tasks/from-tip" && method === "POST") {
+    await requireAdmin(req);
+    const body = await readJson(req);
+    const r = await tasks.createFromTip({ tip: body.tip || {}, angles: body.angles || [], reward: body.reward });
+    return sendJson(res, r.created.length ? 201 : 200, r);
   }
 
   if ((m = /^\/api\/tasks\/([A-Za-z0-9_]+)$/.exec(p)) && method === "GET") {
@@ -208,7 +221,8 @@ async function route(req, res, url) {
   // 认领：先占住任务再扣入盟费——顺序反了会出现「扣了费却没拿到任务」
   if ((m = /^\/api\/tasks\/([A-Za-z0-9_]+)\/claim$/.exec(p)) && method === "POST") {
     const u = await requireUser(req);
-    const needFee = !u.memberSince;
+    // 管理员本身就有全部权限，不收入盟费（与前端判断保持一致）
+    const needFee = !u.memberSince && u.role !== "admin";
     // 先只读校验一遍：任务被占 / 积分不够就直接拒，一分钱不动
     const peek = await tasks.get(m[1], false);
     if (!peek) return sendJson(res, 404, { error: "任务不存在" });

@@ -1,21 +1,36 @@
-<!-- ==================== 合并版外壳：三级流水线导航 ==================== -->
+<!-- ==================== 合并版外壳：一级任务大厅 / 二级工作区 ==================== -->
 <header class="app-bar">
   <div class="app-brand">
     <img class="app-emblem" src="{{LOGO}}" alt="Raibbit AI" />
     <div class="app-title">Raibbit AI 爆款流水线</div>
   </div>
+
+  <!-- 一级：只有任务大厅；二级才出现面包屑 + 工作区步骤 -->
   <nav class="app-steps" id="appSteps">
-    <button type="button" class="app-step app-step-main active" data-view="onetake">一键出片</button>
-        <button type="button" class="app-step" data-view="tasks" id="appStepTasks"><span class="n">1</span>任务大厅</button>
-        <button type="button" class="app-step" data-view="radar" id="appStepRadar" hidden><span class="n">2</span>爆料雷达</button>
-        <button type="button" class="app-step" data-view="copy"><span class="n">3</span>文案工坊</button>
-        <button type="button" class="app-step" data-view="video"><span class="n">4</span>视频工坊</button>
+    <button type="button" class="app-step app-step-main active" data-view="tasks" id="appStepTasks">任务大厅</button>
   </nav>
+
+  <!-- 二级工作区导航：面包屑（返回大厅）+ 三个步骤 -->
+  <nav class="wk-nav" id="wkNav" hidden>
+    <button type="button" class="wk-back" id="wkBack" title="回到任务大厅">← 任务大厅</button>
+    <span class="wk-sep">/</span>
+    <span class="wk-task" id="wkTaskName" title="当前任务">未认领任务</span>
+    <div class="wk-steps">
+      <button type="button" class="app-step" data-view="onetake">一键出片</button>
+      <button type="button" class="app-step" data-view="copy">文案工坊</button>
+      <button type="button" class="app-step" data-view="video">视频工坊</button>
+      <button type="button" class="app-step" data-view="radar" id="appStepRadar" hidden>爆料雷达</button>
+    </div>
+  </nav>
+
   <div class="app-right">
-    <span class="app-chip" id="appItemChip" title="当前选题">未选选题</span>
-    <button type="button" class="btn btn-xs" id="appBtnAssets" title="素材库：底图 / 封面 / 轮播 / 贴纸 / 音频">素材库</button>
-    <button type="button" class="btn btn-xs" id="appBtnProjects" title="工程：保存到服务端 / 载入">工程</button>
-    <button type="button" class="btn btn-xs" id="appBtnLlm">大模型</button>
+    <!-- 工具按钮只在二级工作区出现 -->
+    <span class="wk-tools" id="wkTools" hidden>
+      <span class="app-chip" id="appItemChip" title="当前选题">未选选题</span>
+      <button type="button" class="btn btn-xs" id="appBtnAssets" title="素材库：底图 / 封面 / 轮播 / 贴纸 / 音频">素材库</button>
+      <button type="button" class="btn btn-xs" id="appBtnProjects" title="工程：保存到服务端 / 载入">工程</button>
+      <button type="button" class="btn btn-xs" id="appBtnLlm">大模型</button>
+    </span>
     <!-- 账号：积分余额 + 联盟勋章（未登录时只显示「登录」） -->
     <span class="acct" id="acctBox" hidden>
       <span class="acct-medal" id="acctMedal" title="联盟成员才能认领任务、看爆料摘要">未入盟</span>
@@ -108,60 +123,134 @@
   </div>
 </section>
 
-<!-- ==================== 视图 1：任务大厅（爆料 = 任务，产物 = 视频） ==================== -->
+<!-- ==================== 视图 1：任务大厅（一级页面，参考 Upwork：左筛选 / 中任务卡 / 右详情） ==================== -->
 <section id="view-tasks" class="app-view">
-  <div class="cw-wrap">
-    <div class="ot-intro">
-      <h1>任务大厅</h1>
-      <p>每条爆料就是一个任务。消耗积分加入联盟后，才能看到爆料摘要并认领任务去做视频；交付被采纳还会拿到积分奖励。</p>
-      <span class="badge pine" id="tkCount">0 个任务</span>
+  <div class="mk-wrap">
+
+    <!-- 顶部：标题 + 标签页 + 搜索/排序 -->
+    <div class="mk-head">
+      <div class="mk-head-top">
+        <div>
+          <h1 class="mk-title">任务大厅</h1>
+          <p class="mk-sub">每条爆料按解读角度拆成任务。消耗积分加入联盟后，才能看到爆料摘要并认领任务去做视频；交付被采纳还会拿到积分奖励。</p>
+        </div>
+        <span class="badge pine" id="tkCount">0 个任务</span>
+      </div>
+      <div class="mk-tabs" id="tkTabs">
+        <button type="button" class="mk-tab is-on" data-tkscope="market">可认领任务</button>
+        <button type="button" class="mk-tab" data-tkscope="mine">我的任务</button>
+        <button type="button" class="mk-tab" data-tkscope="review" id="tkTabReview" hidden>待审核</button>
+      </div>
     </div>
 
-    <div class="card" id="tkJoinCard" hidden>
-      <div class="card-hd">
-        <span class="card-ttl">加入联盟</span>
+    <!-- 未入盟提示条（未登录 / 未入盟时显示） -->
+    <div class="mk-join" id="tkJoinCard" hidden>
+      <div class="mk-join-txt">
+        <b>加入联盟</b>
+        <span>一次性扣 <b id="tkFeeText">100</b> 积分点亮「联盟成员」勋章，之后认领任务不再扣费。未入盟只能看到标题和角度钩子。</span>
+      </div>
+      <div class="mk-join-acts">
         <span class="badge" id="tkFeeBadge">100 积分</span>
+        <button type="button" id="tkBtnJoin" class="btn btn-gold btn-sm">认领任务时自动入盟</button>
       </div>
-      <div class="cw-note">入盟是一次性的：扣 <b id="tkFeeText">100</b> 积分点亮「联盟成员」勋章，之后认领任务不再扣费。未入盟只能看到标题，看不到爆料摘要。</div>
-      <div class="flex-row">
-        <button type="button" id="tkBtnJoin" class="btn btn-gold btn-sm">消耗积分加入联盟</button>
-        <span class="cw-count" id="tkJoinMsg"></span>
-      </div>
+      <div class="mk-join-msg" id="tkJoinMsg"></div>
     </div>
 
-    <div class="card" id="tkAdminCard" hidden>
-      <div class="card-hd">
-        <span class="card-ttl">发布任务（管理员）</span>
-        <span class="badge">手工发布</span>
-      </div>
-      <div class="field"><div class="field-lbl"><span>标题</span></div><input id="tkNewTitle" class="inp" placeholder="如：猪肾移植人体存活超4个月" /></div>
-      <div class="field"><div class="field-lbl"><span>摘要（只有联盟成员能看到）</span></div><textarea id="tkNewSummary" class="ta" rows="3" placeholder="爆料的核心事实、数字、阶段限定"></textarea></div>
-      <div class="g2">
-        <div class="field"><div class="field-lbl"><span>信源</span></div><input id="tkNewSource" class="inp" placeholder="Nature / MIT News" /></div>
-        <div class="field"><div class="field-lbl"><span>日期</span></div><input id="tkNewDate" class="inp" placeholder="2026-12-11" /></div>
-      </div>
-      <div class="g2">
-        <div class="field"><div class="field-lbl"><span>原文链接</span></div><input id="tkNewUrl" class="inp" placeholder="https://..." /></div>
-        <div class="field"><div class="field-lbl"><span>奖励积分</span></div><input id="tkNewReward" class="inp" placeholder="60" /></div>
-      </div>
-      <div class="flex-row"><button type="button" id="tkBtnCreate" class="btn btn-gold btn-sm">发布任务</button></div>
-    </div>
-
-    <div class="card">
-      <div class="card-hd">
-        <span class="card-ttl">可认领的任务</span>
-        <div class="flex-row">
-          <span class="badge" id="tkFilterBadge">全部</span>
-          <button type="button" id="tkRefresh" class="btn btn-xs">刷新</button>
+    <!-- 管理员：发布任务 -->
+    <details class="mk-admin" id="tkAdminCard" hidden>
+      <summary>发布任务（管理员）</summary>
+      <div class="mk-admin-body">
+        <div class="mk-pub-mode">
+          <button type="button" class="btn btn-xs is-on" data-pubmode="tip">从雷达爆料拆角度</button>
+          <button type="button" class="btn btn-xs" data-pubmode="manual">手工发一条</button>
+        </div>
+        <!-- 从雷达选爆料 → AI 生成角度 → 批量发布 -->
+        <div id="tkPubTip">
+          <div class="field">
+            <div class="field-lbl"><span>从雷达已抓情报中挑选</span></div>
+            <select id="tkTipPick" class="sel"></select>
+          </div>
+          <div class="field">
+            <div class="field-lbl"><span>解读角度（AI 生成后可在下框增删改）</span></div>
+            <textarea id="tkAngles" class="ta" rows="4" placeholder="每行一个角度，格式：钩子｜反差｜受众｜风险"></textarea>
+          </div>
+          <div class="flex-row">
+            <button type="button" id="tkBtnGenAngles" class="btn btn-xs">AI 生成角度</button>
+            <input id="tkTipReward" class="inp" placeholder="每个任务奖励积分" style="width:150px;" />
+            <button type="button" id="tkBtnPubTip" class="btn btn-gold btn-sm">批量发布</button>
+          </div>
+          <div class="mk-pub-msg" id="tkPubMsg"></div>
+        </div>
+        <!-- 手工发一条 -->
+        <div id="tkPubManual" hidden>
+          <div class="field"><div class="field-lbl"><span>标题</span></div><input id="tkNewTitle" class="inp" placeholder="如：猪肾移植人体存活超4个月" /></div>
+          <div class="field"><div class="field-lbl"><span>摘要（只有联盟成员能看到）</span></div><textarea id="tkNewSummary" class="ta" rows="3" placeholder="爆料的核心事实、数字、阶段限定"></textarea></div>
+          <div class="g2">
+            <div class="field"><div class="field-lbl"><span>信源</span></div><input id="tkNewSource" class="inp" placeholder="Nature / MIT News" /></div>
+            <div class="field"><div class="field-lbl"><span>日期</span></div><input id="tkNewDate" class="inp" placeholder="2026-12-11" /></div>
+          </div>
+          <div class="g2">
+            <div class="field"><div class="field-lbl"><span>原文链接</span></div><input id="tkNewUrl" class="inp" placeholder="https://..." /></div>
+            <div class="field"><div class="field-lbl"><span>奖励积分</span></div><input id="tkNewReward" class="inp" placeholder="60" /></div>
+          </div>
+          <div class="flex-row"><button type="button" id="tkBtnCreate" class="btn btn-gold btn-sm">发布任务</button></div>
         </div>
       </div>
-      <div id="tkMsg" class="cw-status" hidden></div>
-      <div id="tkList" class="tk-list"></div>
-    </div>
+    </details>
 
-    <div class="card" id="tkReviewCard" hidden>
-      <div class="card-hd"><span class="card-ttl">待审核的交付（管理员）</span></div>
-      <div id="tkReviewList" class="tk-list"></div>
+    <!-- 三栏主体 -->
+    <div class="mk-body">
+      <!-- 左：筛选 -->
+      <aside class="mk-filters" id="tkFilters">
+        <div class="mk-flt-hd">
+          <span>筛选</span>
+          <button type="button" id="tkFltReset" class="mk-link">重置</button>
+        </div>
+        <div class="mk-flt">
+          <div class="mk-flt-ttl">关键词</div>
+          <input id="tkSearch" class="inp" placeholder="搜标题 / 角度 / 信源" />
+        </div>
+        <div class="mk-flt">
+          <div class="mk-flt-ttl">档位</div>
+          <div class="mk-chips" id="tkFltTier">
+            <button type="button" class="mk-chip is-on" data-tier="">全部</button>
+            <button type="button" class="mk-chip" data-tier="S">S 级</button>
+            <button type="button" class="mk-chip" data-tier="A">A 级</button>
+          </div>
+        </div>
+        <div class="mk-flt">
+          <div class="mk-flt-ttl">话题标签</div>
+          <div class="mk-chips" id="tkFltTags"></div>
+        </div>
+        <div class="mk-flt">
+          <div class="mk-flt-ttl">信源</div>
+          <div class="mk-chips" id="tkFltSources"></div>
+        </div>
+        <div class="mk-flt">
+          <div class="mk-flt-ttl">排序</div>
+          <select id="tkSort" class="sel">
+            <option value="new">最新发布</option>
+            <option value="reward">奖励最高</option>
+            <option value="score">爆款分最高</option>
+          </select>
+        </div>
+      </aside>
+
+      <!-- 中：任务卡列表 -->
+      <main class="mk-list-col">
+        <div class="mk-list-hd">
+          <span id="tkResultCount" class="mk-count">0 个结果</span>
+          <button type="button" id="tkRefresh" class="btn btn-xs">刷新</button>
+        </div>
+        <div id="tkMsg" class="cw-status" hidden></div>
+        <div id="tkList" class="mk-list"></div>
+      </main>
+
+      <!-- 右：详情面板 -->
+      <aside class="mk-detail" id="tkDetail">
+        <div class="mk-detail-empty" id="tkDetailEmpty">点开左边任意一个任务，详情会显示在这里。</div>
+        <div id="tkDetailBody" hidden></div>
+      </aside>
     </div>
   </div>
 </section>

@@ -75,13 +75,14 @@
      视图切换
      --------------------------------------------------------------------- */
   function switchView(v) {
-    if (!["onetake", "tasks", "radar", "copy", "video"].includes(v)) v = "onetake";
+    if (!["onetake", "tasks", "radar", "copy", "video"].includes(v)) v = "tasks";
     // 爆料雷达只有管理员能进：非管理员的浏览器里不该存在摘要数据
     if (v === "radar" && window.RaibbitAuth && !window.RaibbitAuth.isAdmin()) {
       toast("爆料雷达只有管理员可用", "info");
       v = "tasks";
     }
     store.view = v;
+    store.level = v === "tasks" ? 1 : 2;   // 1 = 任务大厅（一级），2 = 工作区（二级）
     lsSet(LS_VIEW, v);
     document.querySelectorAll(".app-view").forEach((el) => {
       el.classList.toggle("active", el.id === `view-${v}`);
@@ -89,6 +90,8 @@
     document.querySelectorAll(".app-step").forEach((b) => {
       b.classList.toggle("active", b.dataset.view === v);
     });
+    // 层级切换要在 class 落定之后：面包屑 / 工具按钮按当前视图显隐
+    if (window.RaibbitAuth && window.RaibbitAuth.renderLevel) window.RaibbitAuth.renderLevel(`view-${v}`);
     if (v === "copy") {
       refreshPickList();
       refreshKeyNote();
@@ -126,6 +129,10 @@
       summaryZh: [task.summary || "", extra].filter(Boolean).join("\n"),
       summaryEn: ""
     }, true);
+    // 任务自带解读角度：写进 store.angle，生成时标题与 4P 围绕它写
+    if (task.angle && task.angle.title) {
+      store.angle = `${task.angle.title}${task.angle.contrast ? "｜反差：" + task.angle.contrast : ""}${task.angle.audience ? "｜受众：" + task.angle.audience : ""}${task.angle.risk ? "｜注意：" + task.angle.risk : ""}`;
+    }
     renderTaskBar();
     if (!opts.reopen) {
       switchView("copy");
@@ -1122,10 +1129,14 @@ ${USER_SCHEMA}
   }
 
   function bind() {
-    $("appSteps").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-view]");
-      if (b) switchView(b.dataset.view);
-    });
+    // 一级导航（任务大厅）与二级导航（工作区步骤）共用同一个切换逻辑
+    for (const navId of ["appSteps", "wkNav"]) {
+      const nav = $(navId);
+      if (nav) nav.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-view]");
+        if (b) switchView(b.dataset.view);
+      });
+    }
     $("appBtnLlm").addEventListener("click", () => {
       if (window.RadarBridge) window.RadarBridge.openLlmModal();
     });
@@ -1938,11 +1949,13 @@ ${USER_SCHEMA}
     if (window.RaibbitAuth) {
       window.RaibbitAuth.onClaimed = (task, opts) => adoptTask(task, opts);
       window.RaibbitAuth.onChange = () => { renderTaskBar(); };
+      // 二级工作区的面包屑：回到一级任务大厅
+      window.RaibbitAuth.onBack = () => { switchView("tasks"); };
     }
     otSetStage("pick");
 
-    const v = lsGet(LS_VIEW, "onetake");
-    switchView(v);
+    // 一级是任务大厅；没有正在做的任务时一律落在大厅
+    switchView("tasks");
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
