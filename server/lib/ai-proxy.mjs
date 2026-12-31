@@ -11,7 +11,7 @@ const KEY = process.env.RAIBBIT_AI_KEY || "";
 const MODEL = process.env.RAIBBIT_AI_MODEL || "grok-4.20-0309-non-reasoning";
 const IMG_MODEL = process.env.RAIBBIT_AI_IMG_MODEL || "grok-imagine-image-2.0";
 
-const isXai = () => /(^|[./])x\.ai([/:]|$)/i.test(BASE) || /grok/i.test(MODEL) || /grok/i.test(IMG_MODEL);
+const isXai = () => !isMinimax() && (/(^|[./])x\.ai([/:]|$)/i.test(BASE) || /grok/i.test(MODEL) || /grok/i.test(IMG_MODEL));
 const isMinimax = () => /minimax/i.test(BASE) || /minimax/i.test(MODEL) || /minimax/i.test(IMG_MODEL);
 
 // 选了 MiniMax 时：浏览器 localStorage 里可能还留着旧供应商的模型名（grok-* / gpt-* / deepseek-chat），
@@ -43,17 +43,14 @@ function pickImageSize(body) {
 }
 
 export function aiStatus() {
-  // browserFallback=1 时才把 key 下发给浏览器（本机开发用：Node 连不上 xAI、只能浏览器直连时兜底）。
-  // 线上不要开这个开关——开了就等于把 key 又暴露回前端。
-  const fallback = process.env.RAIBBIT_AI_BROWSER_FALLBACK === "1";
   return {
     configured: Boolean(KEY),
     provider: isXai() ? "xai" : isMinimax() ? "minimax" : "openai-compatible",
     base: BASE,
     model: MODEL,
     imgModel: IMG_MODEL,
-    browserFallback: fallback,
-    browserKey: fallback ? KEY : "",
+    browserFallback: false,
+    browserKey: "",
     browserModel: MODEL,
     browserImgModel: IMG_MODEL
   };
@@ -108,6 +105,18 @@ export async function proxyImage(body) {
   const model = pickImageModel(body.model);
   const extra = (() => { try { return body.extra ? JSON.parse(body.extra) : {}; } catch { return {}; } })();
   const edits = Boolean(body.edits && body.image);
+
+  if (isMinimax() && /^MiniMax-H3-Image(?:-Highspeed)?$/i.test(model)) {
+    const payload = { model, prompt: String(body.prompt || ""), n: 1, size: pickImageSize(body),
+      response_format: "b64_json", output_format: "png", stream: false };
+    if (edits) {
+      if (!/^data:image\/(png|jpeg|webp);base64,/i.test(body.image)) throw Object.assign(new Error("请上传本地参考图"), { status: 400 });
+      payload.images = [{ image_url: body.image }];
+    }
+    return fetch(join(edits ? "/images/edits" : "/images/generations"), {
+      method: "POST", headers: jsonHeaders(), body: JSON.stringify(payload), signal: body.signal, redirect: "error"
+    });
+  }
 
   if (edits && isXai()) {
     // xAI 图生图：JSON image.url = data URI

@@ -31,6 +31,12 @@ with sync_playwright() as pw:
   assert not L('.studioFields').count()
   assert not any('/classic' in u for u in urls)
   assert not any('/render' in u for u in urls)
+  assert not L('[data-a=fastCover]').count() and '未配置图像服务密钥' in L('.coverCard').inner_text()
+  with t.expect_download() as pack:click('fastSet')
+  import zipfile
+  with zipfile.ZipFile(pack.value.path()) as archive:
+   assert 'cover.png' not in archive.namelist() and '封面待生成.txt' in archive.namelist()
+  print('PASS no image key: no fabricated cover or download, MP4 available')
   t.screenshot(path=str(out/'result.png'))
   with t.expect_download() as dl:click('fastDownload')
   dl.value.save_as(str(out/'case.mp4'))

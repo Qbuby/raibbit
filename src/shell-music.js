@@ -9,6 +9,10 @@
   let previewEl = null;
 
   async function api(path, opts) {
+    if(/^\/api\/assets(?:\?|$)/.test(path)){
+      const token=localStorage.getItem('raibbit_auth_token');
+      if(token)opts={...opts,headers:{...opts?.headers,authorization:'Bearer '+token}};
+    }
     const r = await fetch(path, opts);
     let j; try { j = await r.json(); } catch (e) { throw new Error(`服务返回异常 HTTP ${r.status}`); }
     if (!r.ok || j.error) throw new Error(j.error || `HTTP ${r.status}`);

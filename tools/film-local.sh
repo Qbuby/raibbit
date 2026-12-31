@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Run from the repository root, with disposable data. Requires an existing PNG plate.
+export BITBOTH_IMAGE_KEY='' RAIBBIT_AI_KEY=''
 set -euo pipefail
 : "${PLATE:?Provide an absolute test PNG path in PLATE}"
 : "${CHROMIUM_BIN:=/usr/bin/chromium}"

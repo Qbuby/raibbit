@@ -40,6 +40,10 @@
   }
 
   async function api(path, opts) {
+    if(/^\/api\/assets(?:\?|$)/.test(path)){
+      const token=localStorage.getItem('raibbit_auth_token');
+      if(token)opts={...opts,headers:{...opts?.headers,authorization:'Bearer '+token}};
+    }
     const r = await fetch(path, opts);
     const txt = await r.text();
     let data = null;

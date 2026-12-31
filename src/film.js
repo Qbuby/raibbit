@@ -1,6 +1,6 @@
 // Browser preview and the server renderer share the same 1080 × 1920 design space.
 (function(root) {
-  const kinds = {digits:'千岁设问',clocks:'同步时钟',screen:'药物筛选',risk:'假设计算',flow:'过程',contrast:'对照',focus:'关键词',metric:'数字',pen:'手写轨迹',wave:'运动信号',decode:'识别字母',typing:'输入速度'};
+  const kinds = {gate:'开关响应',sync:'同步变化',filter:'筛选',digits:'千岁设问',clocks:'同步时钟',screen:'药物筛选',risk:'假设计算',flow:'过程',contrast:'对照',focus:'关键词',metric:'数字',pen:'手写轨迹',wave:'运动信号',decode:'识别字母',typing:'输入速度'};
   const demo = {
     source:'Willett 等，Nature 593，249–254（2021）',
     url:'https://doi.org/10.1038/s41586-021-03506-2',
@@ -40,20 +40,33 @@
       c.fillText(String(v),x,y,max);
     }
     // Wrap on measured widths. Preserve explicit line breaks, forbid hanging punctuation.
+    const closes='，。？！、；：”）',opens='“（';
     function lines(v,width,size,weight){
       font(size,weight);
+      const fits=t=>c.measureText(t).width<=width;
       const result=[];
       for(const para of String(v).split('\n')){
+        const ch=Array.from(para),rows=[];
         let row='';
-        for(const ch of Array.from(para)){
-          if(row && c.measureText(row+ch).width>width){
-            if(/[，。？！、；：”）]/.test(ch)||/[“（]$/.test(row)){
-              const a=Array.from(row),last=a.pop(); if(a.length)result.push(a.join(''));row=last;
-            } else {result.push(row);row=''}
+        for(const x of ch){
+          if(row && !fits(row+x)){
+            if(closes.includes(x)||/[“（]$/.test(row)){
+              const a=Array.from(row),last=a.pop(); if(a.length)rows.push(a.join(''));row=last;
+            } else {rows.push(row);row=''}
           }
-          row+=ch;
+          row+=x;
         }
-        if(row)result.push(row);
+        if(row)rows.push(row);
+        // A greedy wrap can leave a one- or two-character orphan. Rebalance a two-line
+        // paragraph near its middle so neither line is a stray tail, still honouring
+        // the no-hanging-punctuation rule.
+        if(rows.length===2&&rows[1].length<=2&&ch.length>=6){
+          for(let i=Math.floor(ch.length/2);i>=2;i--){
+            const a=ch.slice(0,i).join(''),b=ch.slice(i).join('');
+            if(fits(a)&&fits(b)&&!closes.includes(ch[i])&&!opens.includes(ch[i-1])){rows.length=0;rows.push(a,b);break}
+          }
+        }
+        result.push(...rows);
       }
       return result;
     }
@@ -90,7 +103,7 @@
     box(0,0,924,560,32,g);
     for(let x=60;x<910;x+=40)for(let y=113;y<487;y+=40)dot(x,y,1.9,'#ffffff23');
     label('0'+(i+1)+'   /   0'+n,45,55,27,mint,180,'left',500);
-    label(kinds[s.kind]+'  ·  示意',878,55,26,'#c0ded3',450,'right',400);
+    label((s.kind==='gate'?([s.body.match(/TRPV1|TRPM8|Piezo2/i)?.[0]||'开关响应','通道示意'].join('  ·  ')):kinds[s.kind]+'  ·  示意'),878,55,26,'#c0ded3',450,'right',400);
     function signal(x,y,len,phase,frac,col){
       c.lineCap='round';
       for(let k=0;k<len;k+=11){
@@ -104,7 +117,51 @@
       for(const dir of [-1,1])line(x+width-18,y+dir*13,x+width,y,'#a0c5af',4);
       dot(x+width*clamp((q-.4)/1.1),y,8,gold);
     }
-    if(s.kind==='digits'){
+    if(s.kind==='gate'){
+      const push=/压力|按压|触摸|挤压|触觉/.test(s.a),hot=/辣/.test(s.a);
+      const col=push?gold:hot?'#ff7657':mint;
+      const open=clamp((q-.7)/.45);
+      for(const x of [65,570])for(let k=0;k<15;k++){
+        const xx=x+k*20;line(xx,252,xx,310,'#ffe5b473',4);dot(xx,251,8,'#e4c18d');dot(xx,311,8,'#e4c18d');
+      }
+      for(const sign of [-1,1]){
+        const x=462+sign*(39+50*open);
+        box(x-36,204,72,150,26,col);
+        line(x,213,x+sign*39,161,col,12);dot(x+sign*39,161,15,col);
+      }
+      c.save();c.translate(151+233*clamp(q/.72),130+21*Math.sin(p*3.14));
+      if(push){
+        c.lineCap='round';line(-30,-62,-30,23,'#f9d9ac',51);line(-30,-46,-30,4,'#ffecd1',28);c.translate(31,0);line(0,-47,0,3,col,13);line(-30,-26,0,3,col,13);line(30,-26,0,3,col,13)}
+      else if(/薄荷/.test(s.a)){
+        c.fillStyle=col;c.beginPath();c.moveTo(-82,13);c.quadraticCurveTo(-18,-74,52,-3);c.quadraticCurveTo(0,56,-82,13);c.fill();
+        line(-70,12,65,-3,'#237c5c',5);line(1,5,-26,-20,'#237c5c',4);line(3,5,-15,23,'#237c5c',4);
+      }
+      else{c.fillStyle=col;c.beginPath();c.moveTo(-61,-25);c.quadraticCurveTo(-50,34,36,27);c.bezierCurveTo(77,13,57,-35,8,-21);c.quadraticCurveTo(-22,-10,-61,-25);c.fill();line(38,-8,64,-30,'#bfeca4',8)}
+      c.restore();
+      for(let j=0;j<7;j++){
+        const y=90+(j*47+q*121)%319;
+        if(open>.55||y<189)dot(462+18*Math.sin(j),y,9,'#ffdd91');
+      }
+      label(s.a,223,460,47,col,329,'center');arrow(414,460,94);label(s.b,696,460,46,ivory,326,'center');
+    }else if(s.kind==='sync'){
+      for(const x of [245,679]){
+        discClock(x);
+        label(x===245?s.a:s.b,x,451,50,ivory,372,'center');
+      }
+      function discClock(x){
+        dot(x,255,143,mint);dot(x,255,137,pine);
+        for(let j=0;j<12;j++)dot(x+119*Math.sin(j*.524),255-119*Math.cos(j*.524),5,ivory);
+        line(x,255,x+97*Math.sin(q*2.1),255-97*Math.cos(q*2.1),gold,10);
+      }
+    }else if(s.kind==='filter'){
+      for(let i=0;i<12;i++){
+        const x=(q*214+i*59)%700;
+        if(i%3&&x>339)continue;
+        dot(112+x,280+Math.sin(i*5)*Math.max(12,119-x*.19),13,i%3?'#7ec4ca':gold);
+      }
+      for(const k of [-1,1])line(321,280+k*153,499,280+k*36,ivory,7);
+      label(s.a,219,463,44,mint,349,'center');label(s.b,700,463,44,gold,350,'center');
+    }else if(s.kind==='digits'){
       // A mechanical counter stops at a question, never a claimed lifespan.
       const slots='1000';
       for(let j=0;j<4;j++){
@@ -194,8 +251,14 @@
       label(s.a,220,278,53,pine,306,'center');arrow(407,281,110);label(s.b,704,278,53,pine,306,'center');
     }
     c.restore();
+    if(s.punch){
+      box(78,top+span*.69,924,span*.062,12,rust);
+      label(s.punch,540,top+span*.721,Math.min(43,span*.039),paper,872,'center',700);
+      para(s.body,88,top+.847*span,44,894,.16*span,ink,500,4);
+    }else{
     box(88,top+span*.724,72,8,2,rust);
     para(s.body,88,top+.823*span,50,894,.187*span,ink,500,4);
+    }
     line(88,top+.938*span,984,top+.938*span,rule);
     label(s.credit||d.source,88,top+.971*span,29,dim,876,'left',500);
     c.restore();

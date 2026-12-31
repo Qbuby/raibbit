@@ -10,3 +10,10 @@ tools/** text eol=lf
 *.json text eol=lf
 *.css text eol=lf
 *.md text eol=lf
+
+# Preserve binary assets when LF is enforced for source files.
+*.png binary
+*.jpg binary
+*.webp binary
+*.ttf binary
+*.mp4 binary

@@ -32,4 +32,4 @@ assert.deepEqual(good.proposal.slides[0],draft.slides[0]);
 const db=openVideoAccess(':memory:'),u={id:'usr'},w={ownerId:u.id,rootId:'film_demo'};
 const r=db.reserve(u,w);db.conclude(u,{...w,activeJobs:0,terminal:true,hasDeliverable:false},r.ticket,'failed');
 assert.equal(db.info(u).trialState,'available');
-console.log('PASS 9/12s, 2 themes, 12 animations, maximum text, evidence, repeats, scopes, allowlist, failed trial');
+console.log('PASS 9/12s, 2 themes, 15 animations, maximum text, evidence, repeats, scopes, allowlist, failed trial');

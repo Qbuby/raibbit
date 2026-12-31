@@ -1,5 +1,7 @@
+import {promisify} from 'node:util';
+import {imageErrors,coverBrief} from './minimax-image.mjs';
 import {plan} from './story.mjs';
-import {mkdir,readFile,writeFile,readdir,rename,rm,stat} from 'node:fs/promises';
+import {copyFile,mkdir,readFile,writeFile,readdir,rename,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';
@@ -12,7 +14,13 @@ async function put(path,value){
   const tmp=path+'.'+rand()+'.tmp';
   await writeFile(tmp,JSON.stringify(value));await rename(tmp,path);
 }
+async function saveCopy(from,to){
+  if(from===to)return;
+  await copyFile(from,to+'.part');await rename(to+'.part',to);
+}
 const active=new Map(), locks=new Set(), agents=new Set();
+const printWorker=fileURLToPath(new URL('./print-worker.mjs',import.meta.url));
+const print=promisify(execFile);
 const worker=fileURLToPath(new URL('./film-worker.mjs',import.meta.url));
 function encode(args,job){
   return new Promise((ok,bad)=>{
@@ -31,6 +39,8 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
     const image=id=>join(base,id+'.png');
     const get=async id=>{try{return await read(file(id))}catch(e){if(e.code==='ENOENT')check(false,'找不到作品',404);throw e}};
     const status=d=>({id:d.id,name:d.draft.title||String(d.seed?.brief||d.draft.brief||'未命名').slice(0,32),savedAt:d.savedAt,slides:d.draft.slides.length,
+      coverVersion:d.coverVersion??(d.printVersion||0),coverIssue:d.coverIssue||'',coverModel:d.coverModel||'',plateIssue:d.plateIssue||'',coverRevision:d.coverRevision||0,
+      output:d.output||'video',printVersion:d.printVersion||0,coverMode:d.coverMode||'',events:d.events||[],batchId:d.batchId||'',
       version:d.version,delivered:d.delivered||0,error:d.error||'',job:active.get(d.id)||null,quick:!!d.seed,planned:!!d.planned,reason:d.reason||''});
     const trial=videoAccess.info(u);
     // Recover interrupted native jobs. A committed MP4 has an atomic delivery manifest.
@@ -43,16 +53,29 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
         if(a.kind==='trial')videoAccess.conclude(u,w,a.ticket,old.delivered?'validated_video':'failed');
       }finally{locks.delete(id)}
     }
-    async function launch(d,writing){
+    async function launch(d,writing,enqueue=false,coverOnly=false,redraw=''){
+      const video=!d.output||d.output==='video';
       const id=d.id,mp4=v=>join(base,id+'.'+v+'.mp4');
       if(!writing)validate(d.draft);
-      for(const v of [d.draft.bg,d.draft.logo])if(v)check(await stat(image(v)).catch(()=>null),'请重新上传图片');
-      check(active.size<2&&![...active.values()].some(j=>j.owner===u.id),'正在渲染其他作品，请稍后重试',429);
-      if(d.delivered===d.version&&!writing)return status(d);
+      for(const v of [d.draft.bg,d.draft.logo,d.draft.reference])if(v)check(/^img_[a-f0-9]{24}$/.test(v)&&await stat(image(v)).catch(()=>null),'请重新上传图片');
+      const mine=[...active.values()].filter(j=>j.owner===u.id);
+      const busy=()=>[...active.values()].filter(j=>j.phase!=='queued'&&j!==job);
+      check(active.size<40&&(enqueue?mine.length<12:!mine.length),'已有任务在制作，请稍后重试',429);
+      if(!coverOnly&&(video?d.delivered:d.printVersion)===d.version&&!writing)return status(d);
       const w={ownerId:u.id,rootId:d.rootId};
       const rights=videoAccess.info(u);
-      check(rights.plan==='unlimited'||!rights.trialRoot||rights.trialRoot===d.rootId,'请解锁更多作品或返修首条',402);
-      const job={progress:0,owner:u.id,phase:writing?'research':'rendering'};
+      check(coverOnly||!video||rights.plan==='unlimited'||!rights.trialRoot||rights.trialRoot===d.rootId,'请解锁更多作品或返修首条',402);
+      if(writing)for(const key of ['bg','logo','reference'])check(!d.seed[key]||/^img_[a-f0-9]{24}$/.test(d.seed[key]),'无效图片');
+      const job={progress:0,owner:u.id,phase:'queued'};
+      const events=coverOnly?(d.events||[]).slice(-36):[],start=Date.now();
+      function report(stage,values={}){
+        const event={stage,elapsed:Date.now()-start,...values};
+        events.push(event);
+        const level=/FAILED|INVALID/.test(event.code)?'error':/^(?:MODEL_|HTTP_|IMAGE_|NETWORK|TIMEOUT|unavailable|NO_MATCH|DRAFT_RETAINED)/.test(event.code)?'warn':'log';
+        console[level]('[bitboth]',JSON.stringify({id,version:d.version,...event}));
+      }
+      d={...d,events};
+      report('queued',{code:coverOnly?'redraw':d.output||'video'});
       active.set(id,job);
       try{await put(file(id),d)}catch(e){active.delete(id);throw e}
       let r;
@@ -60,25 +83,69 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       (async()=>{
         let success=false;
         try{
+          const earlier=[...active.values()].slice(0,[...active.keys()].indexOf(id)).filter(j=>j.owner===u.id);
+          while(busy().length>=2||earlier.some(j=>[...active.values()].includes(j)))await new Promise(resolve=>setTimeout(resolve,350));
+          job.phase=writing?'research':'cover';
           if(writing){
-            const next=await plan(d.seed,{phase:v=>job.phase=v});
+            const next=await plan(d.seed,{phase:v=>job.phase=v,report});
+            report('sources',{code:next.provenance.mode,count:next.provenance.used});
             d={...d,draft:next,planned:true,error:'',reason:'',savedAt:new Date().toISOString()};
             await put(file(id),d);
           }
           validate(d.draft);
+          job.phase='cover';
+          const makePlate=!coverOnly&&d.output!=='cover'&&d.seed?.aiPlate&&d.draft.aiPlate!==false&&!d.draft.bg?'img_'+rand():'';
+          const art={...d.draft,output:coverOnly?'cover':d.output||'video',reference:d.seed?.reference||'',referenceRole:d.seed?.referenceRole,
+            artDirection:d.seed?.artDirection||'',makePlate,redraw};
+          const fingerprint=createHash('sha256').update(JSON.stringify([coverBrief(art),art.reference,art.logo])).digest('hex');
+          const oldVersion=d.coverVersion??(d.printVersion||0);
+          const reuse=!coverOnly&&oldVersion&&fingerprint===d.artFingerprint&&d.coverMode==='MINIMAX'&&
+            await stat(join(base,id+'.'+oldVersion+'.cover.png')).catch(()=>null);
+          await put(input,{...art,reuse:!!reuse});
+          const printed=await print(process.execPath,[printWorker,base,input,join(base,id+'.'+d.version)],{timeout:makePlate?230000:120000,killSignal:'SIGKILL'});
+          const result=JSON.parse(printed.stdout);
+          if(!coverOnly&&!result.plate)d.plateIssue='';
+          if(result.plate){
+            report('plate',result.plate);
+            if(result.plate.code==='OK')d.draft.bg=makePlate;
+            d.plateIssue=imageErrors[result.plate.code]||'';
+          }
+          const cover=result.cover;
+          if(reuse){
+            await saveCopy(join(base,id+'.'+oldVersion+'.cover.png'),join(base,id+'.'+d.version+'.cover.png'));
+          }
+          report('cover',cover);
+          if(cover.code==='OK'||cover.code==='REUSED'){
+            d={...d,coverVersion:d.version,coverRevision:(d.coverRevision||0)+1,coverMode:'MINIMAX',coverModel:cover.model||d.coverModel,
+              artFingerprint:fingerprint,coverIssue:'',error:'',reason:''};
+            if(!video&&!coverOnly||d.output==='cover')d.printVersion=d.version;
+          }else{
+            d={...d,coverVersion:oldVersion,coverIssue:imageErrors[cover.code]||imageErrors.IMAGE_FAILED};
+            if(d.output==='cover'&&oldVersion!==d.version){d.error=d.coverIssue;d.reason=cover.code}
+          }
+          if(!coverOnly&&d.output==='carousel')d.printVersion=d.version;
+          await put(file(id),d);
+          if(coverOnly||!video)return;
           job.phase='rendering';
           r=videoAccess.reserve(u,w);
           check(r.kind!=='payment_required','请解锁更多作品或返修首条',402);
           await put(input,d.draft);
           await encode([base,input,tmp],job);
           await rename(tmp,dest);
+          report('video',{code:'OK'});
           await put(file(id),{...d,delivered:d.version,error:''});
           success=true;
         }catch(e){
-          const reason=job.phase==='rendering'?'RENDER_FAILED':e.code||'PLAN_FAILED';
+          const reason=job.phase==='rendering'?'RENDER_FAILED':job.phase==='cover'?'COVER_FAILED':e.code||'PLAN_FAILED';
+          report(job.phase,{code:reason});
+          if(e.trace&&!d.delivered&&!d.printVersion)d.draft.provenance=e.trace;
           console.error('[studio]',id,job.phase,reason);
+          if(coverOnly){
+            await put(file(id),{...d,coverIssue:'重绘中断，原有文件已保留。请检查制作日志。',reason});
+            return;
+          }
           if(job.phase!=='rendering'){
-            await put(file(id),{...d,reason,error:e.status?e.message:'脚本未生成，请重试。'});
+            await put(file(id),{...d,reason,error:job.phase==='cover'?'图像处理异常，分镜已保存。请查看制作日志后重试。':e.status?e.message:'脚本未生成，请重试。'});
             return;
           }
           await put(file(id),{...d,error:'合成失败，草稿和上次成片已保留。请检查字体、画面和编码服务后重试。'});
@@ -93,22 +160,40 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       })().catch(e=>console.error('[studio]',e.message));
       return {...status(d),error:''};
     }
-    if(path==='/quick'&&method==='POST'){
-      const {draft,requestId}=await body();
+    async function submit({draft,requestId},batchId=''){
       check(typeof requestId==='string'&&/^[a-f0-9]{24}$/.test(requestId),'请刷新后再试');
       const id='film_'+createHash('sha256').update(u.id+'/'+requestId).digest('hex').slice(0,24);
       check(!locks.has(id),'正在提交',409);
       locks.add(id);
       try{
-        if(await stat(file(id)).catch(()=>null))return answer(status(await get(id)));
+        if(await stat(file(id)).catch(()=>null))return status(await get(id));
         check(typeof draft?.brief==='string'&&draft.brief.trim()&&draft.brief.length<=8000,'请提供选题或原文，最多8000字');
         check(Array.isArray(draft.slides)&&[3,4].includes(draft.slides.length),'请选择9秒或12秒');
-        for(const k of ['bg','logo'])check(!draft[k]||/^img_[a-f0-9]{24}$/.test(draft[k]),'图片引用无效');
+        for(const k of ['bg','logo','reference'])check(!draft[k]||/^img_[a-f0-9]{24}$/.test(draft[k]),'图片引用无效');
+        const output=['carousel','cover'].includes(draft.output)?draft.output:'video';
         const seed={...BitFilm.example(draft.slides.length*3),brief:draft.brief.trim(),title:'',source:String(draft.source||'').slice(0,36),url:String(draft.url||'').slice(0,500),
-          web:draft.web===true,direction:String(draft.direction||'').slice(0,1000),bg:draft.bg||'',logo:draft.logo||'',
+          output,aiPlate:draft.aiPlate===true,reference:draft.reference||'',referenceRole:draft.referenceRole==='person'?'person':'style',
+          artDirection:String(draft.artDirection||'').trim().slice(0,360),web:draft.web===true,direction:String(draft.direction||'').slice(0,1000),bg:draft.bg||'',logo:draft.logo||'',
           slides:draft.slides.map(()=>({head:'',body:'',a:'',b:'',quote:'',kind:'flow'}))};
-        return answer(await launch({id,rootId:id,version:1,draft:seed,seed,history:[],ownerId:u.id,savedAt:new Date().toISOString()},true),202);
+        return await launch({id,rootId:id,output,batchId,version:1,draft:seed,seed,history:[],ownerId:u.id,savedAt:new Date().toISOString()},true,!!batchId);
       }finally{locks.delete(id)}
+    }
+    if(path==='/quick'&&method==='POST')return answer(await submit(await body()),202);
+    if(path==='/batch'&&method==='POST'){
+      const {rows,requestId,draft}=await body();
+      check(trial.plan==='unlimited','批量制作需要先解锁，仍可单独试做首条',402);
+      check(/^[a-f0-9]{24}$/.test(requestId)&&Array.isArray(rows)&&rows.length>0&&rows.length<=12&&new Set(rows).size===rows.length&&rows.every(v=>typeof v==='string'&&v.trim()&&v.length<=8000),'请输入1到12条不同选题');
+      const items=[];
+      for(const [i,brief] of rows.entries()){
+        const key=createHash('sha256').update(requestId+'/'+i).digest('hex').slice(0,24);
+        try{items.push(await submit({draft:{...draft,brief},requestId:key},requestId))}
+        catch(e){items.push({error:e.status?e.message:'提交失败，请稍后重试'})}
+      }
+      return answer({items},202);
+    }
+    if(path==='/images'&&method==='GET'){
+      const items=(await readdir(base)).filter(x=>/^img_[a-f0-9]{24}\.png$/.test(x)).map(x=>x.slice(0,-4));
+      return answer({items});
     }
     if(path==='/direct'&&method==='POST'){
       check(!agents.has(u.id),'导演正在处理上一条请求',429);agents.add(u.id);
@@ -150,13 +235,18 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       const d={id,rootId,version:1,draft,history,ownerId:u.id,savedAt:new Date().toISOString()};
       await put(file(id),d);return answer(status(d),201);
     }
-    const m=path.match(/^\/works\/(film_[a-f0-9]{24})(?:\/(render|movie|status|retry))?$/);
+    const m=path.match(/^\/works\/(film_[a-f0-9]{24})(?:\/(render|movie|status|retry|cover|page[1-4]|replan|reprint))?$/);
     check(m,'未知操作',404);
     const [,id,action]=m;
     const mp4=v=>join(base,id+'.'+v+'.mp4');
     if(method==='GET'){
       const d=await get(id);
       if(action==='status')return answer(status(d));
+      if(action==='cover'||action?.startsWith('page')){
+        const version=action==='cover'?(d.coverVersion??d.printVersion):d.printVersion;
+        check(version&&version===d.version&&(action==='cover'||d.output==='carousel'&&Number(action.at(-1))<=d.draft.slides.length),'暂无图片',404);
+        return sendFile(req,res,join(base,id+'.'+version+'.'+action+'.png'),'image/png',action+'.png','private, no-store');
+      }
       if(action==='movie'){
         check(d.delivered,'暂无成片',404);
         return sendFile(req,res,mp4(d.delivered),'video/mp4','bitboth.mp4','private, no-store');
@@ -169,10 +259,20 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       const d=await get(id);
       if(!action&&method==='DELETE'){
         check(videoAccess.info(u).trialRoot!==id||videoAccess.info(u).plan==='unlimited','请保留首条作品，方便继续返修',409);
-        await rm(file(id));if(d.delivered)await rm(mp4(d.delivered),{force:true});return answer({ok:true});
+        for(const f of await readdir(base))if(f.startsWith(id+'.'))await rm(join(base,f),{force:true});return answer({ok:true});
       }
       const payload=await body();
       check(payload.version===d.version,'已有更新，请重新打开作品',409);
+      if(action==='reprint'&&method==='POST'){
+        check(d.delivered===d.version||d.printVersion===d.version||(d.output==='cover'&&d.planned),'请先完成分镜');
+        check(Number(payload.coverRevision||0)===(d.coverRevision||0),'封面已更新，请刷新后重试',409);
+        return answer(await launch(d,false,false,true,String(payload.redraw||'').trim().slice(0,360)),202);
+      }
+      if(action==='replan'&&method==='POST'){
+        check(d.seed?.brief,'仅支持从选题生成的作品');
+        const seed={...d.seed,web:true,bg:d.draft.bg,logo:d.draft.logo};
+        return answer(await launch({...d,seed,planned:false,error:'',reason:'',version:d.version+1,savedAt:new Date().toISOString()},true),202);
+      }
       if(action==='retry'&&method==='POST'){
         check(!d.delivered,'已有成片，请从精修返修',409);
         const writing=!d.planned&&(!d.draft.title||!d.draft.slides.every(s=>s.head&&s.body&&s.quote));
@@ -182,8 +282,17 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       }
       if(!action&&method==='PUT'){
         const {draft,history}=payload;
+        if(d.seed&&draft){
+          draft.provenance=d.draft.provenance;
+          draft.references=d.draft.references;
+          for(const s of Array.isArray(draft.slides)?draft.slides:[]){
+            if(!s||!d.draft.references)continue;
+            const ref=d.draft.references.find(r=>s.quote&&r.text.includes(s.quote));
+            s.refId=ref?.id;s.credit=ref?.name||'手动编辑';
+          }
+        }
         check(Array.isArray(draft?.slides)&&[3,4].includes(draft.slides.length),'分镜格式错误');
-        const next={...d,draft,history,version:d.version+1,error:'',reason:'',savedAt:new Date().toISOString()};
+        const next={...d,draft:{...draft,output:d.output||'video'},history,version:d.version+1,error:'',reason:'',savedAt:new Date().toISOString()};
         await put(file(id),next);return answer(status(next));
       }
       check(action==='render'&&method==='POST','操作不支持',405);

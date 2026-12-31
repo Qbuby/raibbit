@@ -157,6 +157,7 @@ async function route(req, res, url) {
     return sendJson(res, 200, aiStatus());
   }
   if (p === "/api/ai/chat" && method === "POST") {
+    await requireUser(req);
     const body = await readJson(req);
     // 客户端断开时中止上游请求
     const ac = new AbortController();
@@ -165,6 +166,7 @@ async function route(req, res, url) {
     return await pipeUpstream(res, upstream);
   }
   if (p === "/api/ai/image" && method === "POST") {
+    await requireUser(req);
     const body = await readJson(req);
     const ac = new AbortController();
     res.on("close", () => ac.abort());
@@ -358,7 +360,7 @@ async function route(req, res, url) {
       radar: { file: join(DATA, "radar-daily.log"), label: "雷达日志 radar-daily.log" }
     };
     const src = q(url, "source") || "server";
-    const picked = LOG_SOURCES[src];
+    const picked = Object.hasOwn(LOG_SOURCES,src) ? LOG_SOURCES[src] : null;
     if (!picked) return sendJson(res, 400, { error: "未知日志来源", code: "bad-source" });
     const limit = Math.max(1, Math.min(2000, Number(q(url, "lines")) || 300));
     const level = q(url, "level") || "all";
@@ -378,6 +380,15 @@ async function route(req, res, url) {
     for (const e of entries) {
       const rm = /^([A-Z]+) (\S+) (\d{3}) (\d+)ms$/.exec(e.msg);
       if (rm) { e.method = rm[1]; e.path = rm[2]; e.status = Number(rm[3]); e.ms = Number(rm[4]); }
+      if(e.msg.startsWith('[bitboth] ')){
+        try{
+          const data=JSON.parse(e.msg.slice(10));
+          if(/^film_[a-f0-9]{24}$/.test(data.id)&&typeof data.stage==='string'){
+            e.tag='publish';
+            e.event={id:data.id,stage:data.stage,version:data.version,elapsed:data.elapsed,count:data.count,provider:data.provider,code:data.code,model:data.model,op:data.op,ms:data.ms,detail:data.detail};
+          }
+        }catch{ /* Leave non-JSON historical records readable */ }
+      }
       if (/^\[studio\]/.test(e.msg)) e.tag = "studio";
       else if (/^\[raibbit\]/.test(e.msg)) e.tag = "raibbit";
     }
@@ -388,7 +399,8 @@ async function route(req, res, url) {
       if (level === "info") return lv === "log" || lv === "exit";
       return lv === level;
     };
-    let list = entries.filter((e) => levelMatch(e.level) && (!kw || (e.msg + "\n" + e.detail.join("\n")).toLowerCase().includes(kw)));
+    const publishOnly=q(url,'tag')==='publish';
+    let list = entries.filter((e) => (!publishOnly||e.tag==='publish') && levelMatch(e.level) && (!kw || (e.msg + "\n" + e.detail.join("\n")).toLowerCase().includes(kw)));
     const matched = list.length;
     list = list.slice(-limit);
     if (order === "desc") list = list.reverse();
@@ -398,7 +410,7 @@ async function route(req, res, url) {
       total: entries.length, matched, returned: list.length, limit, level, q: q(url, "q") || "", order,
       lines: list.map((e) => ({
         time: e.time, level: e.level, msg: e.msg, detail: e.detail,
-        method: e.method || null, path: e.path || null, status: e.status ?? null, ms: e.ms ?? null, tag: e.tag || null
+        method: e.method || null, path: e.path || null, status: e.status ?? null, ms: e.ms ?? null, tag: e.tag || null, event:e.event||null
       }))
     });
   }
@@ -507,6 +519,7 @@ async function route(req, res, url) {
 
   // ---- 资产库 ----
   if (p === "/api/assets" && method === "GET") {
+    await requireUser(req);
     return sendJson(res, 200, { items: await assets.list(q(url, "type") || undefined) });
   }
 

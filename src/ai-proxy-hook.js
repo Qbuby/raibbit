@@ -3,8 +3,7 @@
    这样 API key 只留在服务器环境变量，前端 HTML 不再持有 key。
 
    - 线上：/api/ai/status 报告 configured=true → 全部走本地代理（前端零 key）
-   - 本机开发：Node 连不上 xAI，开 RAIBBIT_AI_BROWSER_FALLBACK=1 让 status 下发
-     browserKey → 代理不可用时退回浏览器直连
+   - 登录用户通过站内令牌访问代理。
    本脚本必须最先注入（在所有原型脚本之前），这样后续 fetch 都被包装。
    ========================================================================= */
 (() => {
@@ -87,9 +86,14 @@
     }
 
     try {
+      const headers = { "content-type": "application/json" };
+      try {
+        const session = localStorage.getItem("raibbit_auth_token");
+        if (session) headers.authorization = "Bearer " + session;
+      } catch {}
       const resp = await nativeFetch("/api/ai/" + (image ? "image" : "chat"), {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers,
         body: JSON.stringify(proxyBody),
         signal: init && init.signal
       });
