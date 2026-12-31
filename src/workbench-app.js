@@ -3,8 +3,9 @@
   const LS_TOKEN = "raibbit_auth_token";
   const wb$ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const fmtTime = (s) => String(s || "").slice(0, 16).replace("T", " ");
-  const fmtDay = (s) => String(s || "").slice(0, 10);
+  const fmtTime = (s) => { const d = new Date(s); if (!s || isNaN(d.getTime())) return String(s || "").slice(0, 16).replace("T", " "); const p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()); };
+  const videoSeconds = (d) => { const n = d?.slides?.length || 0; return Math.round((d?.style === "mini" ? n * 3 : 1.5 + n * 3.4) * 10) / 10; };
+  const fmtDay = (s) => { const d = new Date(s); if (!s || isNaN(d.getTime())) return String(s || "").slice(0, 10); const p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()); };
 
   let token = "";
   try { token = localStorage.getItem(LS_TOKEN) || ""; } catch (e) { /* 隐私模式 */ }
@@ -267,7 +268,7 @@
       <div class="box compose"><div class="tabs">${modes.map((v, i) => act(v, "mode" + i, mode === i ? "on" : "", ["play", "news", "photo"][i])).join("")}</div>
       <textarea id="brief" aria-label="选题或原文" placeholder="输入选题和要求，或直接粘贴原文。例如，为什么同一条队，换到旁边就慢了？">${E(brief)}</textarea>
       ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材</div>` : ""}
-      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<select id="speed" aria-label="视频长度"><option value="12">12 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">9 秒 · 3 幕</option></select>`:''}${act('爆料雷达','rdhere','small','news')}</div>${act(isSample?["预览样片","预览图文","预览封面"][mode]:labels[mode],"start","primary","next")}</div>
+      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select>`:''}${act('爆料雷达','rdhere','small','news')}</div>${act(isSample?["预览样片","预览图文","预览封面"][mode]:labels[mode],"start","primary","next")}</div>
       <small>封面由 MiniMax 根据标题和分镜要点生成</small>${searchControl()}<details class="extras"><summary>更多选项</summary><input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求" value="${esc(direction)}">
       <input class="field" id="artDirection" maxlength="360" aria-label="封面风格" value="${esc(artDirection)}" placeholder="封面风格，例如，微距摄影，暖色逆光">
       ${mode===2?'':'<label><input id="aiPlate" type="checkbox" '+(aiPlate?'checked':'')+'> 没有底图时，用 MiniMax 另生成一张无字底图</label><br>'}
@@ -279,7 +280,7 @@
   workRows = function () {
     const list = user ? realProjects : [];
     const rows = list.slice(0, 4).map((p) => `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(p.name || "未命名工程")}</b><br><small>${p.output==='cover'?'封面':p.output==='carousel'?p.slides+' 页图文':(p.slides||0)+' 幕视频'} · ${esc(fmtTime(p.savedAt))}</small></div><span class="pill">作品</span><button type="button" class="outline" data-a="wbopenproj:${esc(p.id)}">${p.quick?'查看作品':'继续编辑'}</button></div>`).join("");
-    return rows + `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(titles[title])}</b><br><small>论文图解 · ${speed} 秒 · 样片</small></div><span class="pill">可编辑</span>${act("继续编辑", "editor", "outline")}</div>`;
+    return rows + `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(titles[title])}</b><br><small>论文图解 · 约 ${speed===9?12:15} 秒 · 样片</small></div><span class="pill">可编辑</span>${act("继续编辑", "editor", "outline")}</div>`;
   };
   works = function () {
     const list = user ? realProjects : [];
@@ -338,7 +339,7 @@
     if(batch.some(r=>r.id&&['已排队','制作中'].includes(r.status)))batchTimer=setTimeout(async()=>{await loadProjects();if(page==='batch')renderPage()},2500);
     const ok = batch.filter((x) => x.status === "已完成").length;
     return `<h1>批量制作</h1><p class="muted mb">每行一个选题，可先试做首条。解锁后可一次提交最多 12 条，关闭页面后后台继续处理。</p>
-      <div class="box"><div class="between"><b>短视频　·　${speed} 秒　·　${ref.length} 份素材</b>${act("设置素材", "assets", "outline small")}</div>
+      <div class="box"><div class="between"><b>短视频　·　约 ${speed===9?12:15} 秒　·　${videoStyle==='mini'?'极简卡片':videoStyle==='classic'?'经典图解':'智能直写'}　·　${ref.length} 份素材</b>${act("设置素材", "assets", "outline small")}</div>
       <textarea class="entry" rows="5" id="draft" aria-label="批量选题">${E(draft)}</textarea>
       <div class="row wrap">${searchControl()}${act("试做首条", "wbBatchCheck", "outline")}${act('全部生成','wbBatchAll','primary')}</div></div>
       ${batch.length ? `<div class="box" style="margin-top:18px"><div class="between"><h2>本批次 · ${batch.length} 条</h2><small>已完成 ${ok}</small></div>${batch.map((r, i) => `<div class="item"><small>0${i + 1}</small><div class="fill">${E(r.name)}<br><small>${E(r.note || "")}</small></div><span class="pill ${r.status === "失败" ? "amber" : ""}">${r.status}</span><button type="button" class="outline small" data-a="${r.id?'wbopenproj:'+esc(r.id):'wbBatchGen:'+i}">${r.id?'查看':'生成'}</button></div>`).join("")}</div>` : ""}`;
@@ -627,7 +628,7 @@
       <section class="box">${input('发布标题','title',d.title,42)}<details><summary>封面文字</summary>${input('封面标题','cover',d.cover||d.slides[0].head,24,2)}${input('画面构思参考（不印在封面）','deck',d.deck||'',24)}</details>
       <div class="filmTabs">${tabs}</div>
       ${input('画面标题','head',s.head,24,2)}
-      ${input('一句话结论','punch',s.punch||'',16)}${input('正文 · 本幕新增的信息','body',s.body,54,2)}
+      ${input('一句话结论','punch',s.punch||'',16)}${input('正文 · 本幕新增的信息','body',s.body,170,3)}
       <div class="filmInputs">${choices('代码动画','kind',s.kind,BitFilm.kinds)}${input('主词 / 数值','a',s.a,10)}${input('副词 / 单位','b',s.b,10)}</div>
       ${input('本幕依据 · 从原文摘录','quote',s.quote,180,2)}
       <details ${!d.title?'open':''}><summary>原文与出处</summary>${input('原文','brief',d.brief,8000,5)}${input('片上来源','source',d.source,36)}${input('原始链接 / DOI','url',d.url,512)}</details></section>
@@ -894,8 +895,9 @@
       return ['第 '+(i+1)+' 幕',r?.type||'手动材料',r?.name||s.credit||d.source,s.quote,r?.url||(!s.refId?d.url:'')].join('\n');
     }).join('\n\n')]);
     if(q.output==='video'||!q.output){
-      const at=i=>'00:00:'+String(i*3).padStart(2,'0')+',000';
-      entries.push(['要点.srt',d.slides.map((s,i)=>[i+1,at(i)+' --> '+at(i+1),s.punch||s.head].join('\n')).join('\n\n')+'\n']);
+      const miniSrt=d.style==='mini';
+      const at=t=>{const ms=Math.round(t*1000),p=(n,l=2)=>String(n).padStart(l,'0');return p(Math.floor(ms/3600000))+':'+p(Math.floor(ms/60000)%60)+':'+p(Math.floor(ms/1000)%60)+','+p(ms%1000,3)};
+      entries.push(['要点.srt',d.slides.map((s,i)=>{const a=miniSrt?i*3:1.2+i*3.4,b=miniSrt?a+3:1.2+(i+1)*3.4;return [i+1,at(a)+' --> '+at(b),s.punch||s.head].join('\n')}).join('\n\n')+'\n']);
     }
     save(packFiles(entries),'孢子AI-v'+q.version+'.zip');
   }
@@ -915,11 +917,11 @@
     const p=q.draft.provenance||{},found=p.found||[];
     const count=new Set((q.draft.references||[]).filter(r=>r.provider&&q.draft.slides.some(s=>s.refId===r.id&&r.text.includes(s.quote))).map(r=>r.url)).size;
     const msg=p.web==='ok'?'搜到 '+found.length+' 条资料，引用 '+count+' 条'+(count?'':' · 本稿未引用网络结果'):p.web==='empty'?'未搜到相关摘要，未引入新资料':p.web==='unavailable'?'检索服务未连通，本稿未使用联网资料':p.web==='off'?'仅用已有材料':'';
-    const codes={OK:'完成',NOT_CONFIGURED:'未配置',TIMEOUT:'超时',EMPTY:'无结果',NETWORK:'连接失败',FORMAT:'返回格式异常',MODEL_CONFIG:'文本模型未配置',DRAFT_RETAINED:'终审未通过，保留初稿',REJECTED:'校验退回',INVALID_STORY:'分镜不合格',EMPTY_RESPONSE:'模型无返回'};
+    const codes={OK:'完成',NOT_CONFIGURED:'未配置',TIMEOUT:'超时',EMPTY:'无结果',NETWORK:'连接失败',FORMAT:'返回格式异常',MODEL_CONFIG:'文本模型未配置',DRAFT_RETAINED:'终审未通过，保留初稿',REJECTED:'校验退回',INVALID_STORY:'分镜不合格',EMPTY_RESPONSE:'模型无返回',DIRECT:'模型直写',TEMPLATE:'模板画面',FALLBACK:'回退模板',LAYOUT:'版面告警',LEGACY:'改用旧渲染',NO_BROWSER:'缺少浏览器'};
     const limit=(p.events||[]).some(x=>x.code==='NOT_CONFIGURED')?' · 未配置全网搜索，仅查公开索引和已接入原站':'';
     return '<div class="reportLine">'+esc(msg+limit)+'</div><details><summary>制作记录 · '+esc((q.id||'').slice(-8))+'</summary><small>'+esc(q.id)+' / v'+esc(q.version)+'</small>'+
       (p.events||[]).map(e=>'<p>'+esc(e.provider)+' · '+esc(codes[e.code]||e.code)+' · '+esc(e.count)+' 条</p>').join('')+
-      (q.events||[]).filter(e=>e.stage!=='search').map(e=>'<div>'+esc(({queued:'入队',keywords:'拆题',sources:'实际采用',research:'资料',draft:'初稿',review:'终审',cover:'封面',plate:'底图',video:'成片'})[e.stage]||e.stage)+'　'+esc([codes[e.code]||e.code,e.model,e.op,e.detail].filter(Boolean).join(' · '))+'　'+(e.elapsed/1000).toFixed(1)+' s</div>').join('')+'</details>';
+      (q.events||[]).filter(e=>e.stage!=='search').map(e=>'<div>'+esc(({queued:'入队',keywords:'拆题',sources:'实际采用',research:'资料',draft:'初稿',review:'终审',compose:'画面',cover:'封面',plate:'底图',pages:'图文页',video:'成片'})[e.stage]||e.stage)+'　'+esc([codes[e.code]||e.code,e.model,e.op,e.detail].filter(Boolean).join(' · '))+'　'+(e.elapsed/1000).toFixed(1)+' s</div>').join('')+'</details>';
   }
   function showQuick(){
     const q=quick;if(!q||!visible(q))return;
@@ -960,7 +962,7 @@
         ${!ok?'<span>孢子AI</span>':!hasCover&&output==='cover'?'<span>等待封面</span>':!hasCover&&!(ready&&video)?'<span>分镜预览</span>':''}</div>
       <article><div class="eyebrow" role="status">${heading}${phase==='rendering'?'　'+Math.min(99,q.job.progress||0)+'%':''}</div>
       <h1>${esc(title.slice(0,84))}${title.length>84?'…':''}</h1>
-      <small>${video?d.slides.length*3+' 秒　·　': ''}${output==='cover'?'独立 PNG':d.slides.length+(video?' 幕':' 页')}　·　竖屏 9∶16</small>${actions}
+      <small>${video?videoSeconds(d)+' 秒　·　': ''}${output==='cover'?'独立 PNG':d.slides.length+(video?' 幕':' 页')}　·　竖屏 9∶16</small>${actions}
       ${!q.job&&q.id?reportView(q)+(user?.role==='admin'?act('定位制作日志','fastLog','small'):'')+(q.quick?act('重新联网并改写','fastResearch','outline small'):''):''}</article></section>`;
     const canvas=wb$('fastPoster');
     if(canvas){
@@ -1066,7 +1068,7 @@
         return;
       }
       if(k==='fastRevise')return await reviseQuick(q);
-      if(k==='fastBack'){online=q.draft.web===true;brief=q.prompt||q.draft.brief;speed=q.draft.slides.length*3;homeImg=q.images.bg;mode=outputs.indexOf(q.output||q.draft.output||"video");direction=q.direction||q.draft.direction||'';return go('home')}
+      if(k==='fastBack'){online=q.draft.web===true;brief=q.prompt||q.draft.brief;speed=q.draft.slides.length*3;videoStyle=q.draft.style||'auto';homeImg=q.images.bg;mode=outputs.indexOf(q.output||q.draft.output||"video");direction=q.direction||q.draft.direction||'';return go('home')}
       if(k==='fastRetry'){
         if(!q.id)return await queueQuick(q);
         if(q.network){q.network=false;return await latest(q)}

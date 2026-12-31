@@ -22,11 +22,26 @@ const active=new Map(), locks=new Set(), agents=new Set();
 const printWorker=fileURLToPath(new URL('./print-worker.mjs',import.meta.url));
 const print=promisify(execFile);
 const worker=fileURLToPath(new URL('./film-worker.mjs',import.meta.url));
-function encode(args,job){
-  return new Promise((ok,bad)=>{
-    const child=execFile(process.execPath,[worker,...args],{timeout:240000,killSignal:'SIGKILL'},(err)=>err?bad(err):ok());
-    child.stdout.on('data',s=>{const v=Number(String(s).trim().split('\n').at(-1));if(Number.isFinite(v))job.progress=v});
+// Hyperframes renders are serialized across the whole service: each one drives a headless
+// browser and ffmpeg, and two at once would fight over 2 vCPU and 3 GB.
+let renderChain=Promise.resolve();
+function encode(args,job,onEvent){
+  const run=()=>new Promise((ok,bad)=>{
+    let buf='';
+    const child=execFile(process.execPath,[worker,...args],{timeout:420000,killSignal:'SIGKILL',maxBuffer:4*1024*1024},(err)=>err?bad(err):ok());
+    const handle=line=>{
+      const s=line.trim();if(!s)return;
+      if(s.startsWith('@bb ')){
+        try{const j=JSON.parse(s.slice(4));if(j&&typeof j.stage==='string')onEvent?.(j.stage,j)}catch{}
+        return;
+      }
+      const v=Number(s);if(Number.isFinite(v))job.progress=v;
+    };
+    child.stdout.on('data',d=>{buf+=d;let k;while((k=buf.indexOf('\n'))>=0){handle(buf.slice(0,k));buf=buf.slice(k+1)}});
   });
+  const p=renderChain.then(run);
+  renderChain=p.catch(()=>{});
+  return p;
 }
 export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoAccess,projects}){
   return async function studio(req,res,url){
@@ -40,7 +55,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
     const get=async id=>{try{return await read(file(id))}catch(e){if(e.code==='ENOENT')check(false,'找不到作品',404);throw e}};
     const status=d=>({id:d.id,name:d.draft.title||String(d.seed?.brief||d.draft.brief||'未命名').slice(0,32),savedAt:d.savedAt,slides:d.draft.slides.length,
       coverVersion:d.coverVersion??(d.printVersion||0),coverIssue:d.coverIssue||'',coverModel:d.coverModel||'',plateIssue:d.plateIssue||'',coverRevision:d.coverRevision||0,
-      output:d.output||'video',printVersion:d.printVersion||0,coverMode:d.coverMode||'',events:d.events||[],batchId:d.batchId||'',
+      output:d.output||'video',printVersion:d.printVersion||0,coverMode:d.coverMode||'',events:d.events||[],batchId:d.batchId||'',style:d.draft?.style||'',
       version:d.version,delivered:d.delivered||0,error:d.error||'',job:active.get(d.id)||null,quick:!!d.seed,planned:!!d.planned,reason:d.reason||''});
     const trial=videoAccess.info(u);
     // Recover interrupted native jobs. A committed MP4 has an atomic delivery manifest.
@@ -71,7 +86,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       function report(stage,values={}){
         const event={stage,elapsed:Date.now()-start,...values};
         events.push(event);
-        const level=/FAILED|INVALID/.test(event.code)?'error':/^(?:MODEL_|HTTP_|IMAGE_|NETWORK|TIMEOUT|unavailable|NO_MATCH|DRAFT_RETAINED)/.test(event.code)?'warn':'log';
+        const level=/FAILED|INVALID/.test(event.code)?'error':/^(?:MODEL_|HTTP_|IMAGE_|NETWORK|TIMEOUT|unavailable|NO_MATCH|DRAFT_RETAINED|FALLBACK|LAYOUT|LEGACY)/.test(event.code)?'warn':'log';
         console[level]('[bitboth]',JSON.stringify({id,version:d.version,...event}));
       }
       d={...d,events};
@@ -102,7 +117,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
           const reuse=!coverOnly&&oldVersion&&fingerprint===d.artFingerprint&&d.coverMode==='MINIMAX'&&
             await stat(join(base,id+'.'+oldVersion+'.cover.png')).catch(()=>null);
           await put(input,{...art,reuse:!!reuse});
-          const printed=await print(process.execPath,[printWorker,base,input,join(base,id+'.'+d.version)],{timeout:makePlate?230000:120000,killSignal:'SIGKILL'});
+          const printed=await print(process.execPath,[printWorker,base,input,join(base,id+'.'+d.version)],{timeout:makePlate?300000:d.output==='carousel'?240000:150000,killSignal:'SIGKILL',maxBuffer:4*1024*1024});
           const result=JSON.parse(printed.stdout);
           if(!coverOnly&&!result.plate)d.plateIssue='';
           if(result.plate){
@@ -123,14 +138,15 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
             d={...d,coverVersion:oldVersion,coverIssue:imageErrors[cover.code]||imageErrors.IMAGE_FAILED};
             if(d.output==='cover'&&oldVersion!==d.version){d.error=d.coverIssue;d.reason=cover.code}
           }
-          if(!coverOnly&&d.output==='carousel')d.printVersion=d.version;
+          if(!coverOnly&&d.output==='carousel'){d.printVersion=d.version;report('pages',{code:'OK'});}
           await put(file(id),d);
           if(coverOnly||!video)return;
           job.phase='rendering';
           r=videoAccess.reserve(u,w);
           check(r.kind!=='payment_required','请解锁更多作品或返修首条',402);
-          await put(input,d.draft);
-          await encode([base,input,tmp],job);
+          const coverFile=d.coverVersion===d.version?join(base,id+'.'+d.version+'.cover.png'):'';
+          await put(input,{...d.draft,coverFile:coverFile&&await stat(coverFile).catch(()=>null)?coverFile:''});
+          await encode([base,input,tmp],job,(stage,values)=>report(stage,values));
           await rename(tmp,dest);
           report('video',{code:'OK'});
           await put(file(id),{...d,delivered:d.version,error:''});
@@ -154,8 +170,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
             if(r?.kind==='trial')videoAccess.conclude(u,{...w,terminal:true,activeJobs:0,hasDeliverable:success},r.ticket,success?'validated_video':'failed');
           }finally{
             active.delete(id);
-            await Promise.all([input,tmp,...(success&&d.delivered?[mp4(d.delivered)]:[])].map(f=>rm(f,{force:true})));
-          }
+            await Promise.all([...[input,tmp,...(success&&d.delivered?[mp4(d.delivered)]:[])].map(f=>rm(f,{force:true})),rm(input+'.proj',{recursive:true,force:true})]);          }
         }
       })().catch(e=>console.error('[studio]',e.message));
       return {...status(d),error:''};
@@ -168,11 +183,12 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       try{
         if(await stat(file(id)).catch(()=>null))return status(await get(id));
         check(typeof draft?.brief==='string'&&draft.brief.trim()&&draft.brief.length<=8000,'请提供选题或原文，最多8000字');
-        check(Array.isArray(draft.slides)&&[3,4].includes(draft.slides.length),'请选择9秒或12秒');
+        check(Array.isArray(draft.slides)&&[3,4].includes(draft.slides.length),'请选择三幕或四幕');
         for(const k of ['bg','logo','reference'])check(!draft[k]||/^img_[a-f0-9]{24}$/.test(draft[k]),'图片引用无效');
         const output=['carousel','cover'].includes(draft.output)?draft.output:'video';
+        const style=['auto','classic','mini'].includes(draft.style)?draft.style:'auto';
         const seed={...BitFilm.example(draft.slides.length*3),brief:draft.brief.trim(),title:'',source:String(draft.source||'').slice(0,36),url:String(draft.url||'').slice(0,500),
-          output,aiPlate:draft.aiPlate===true,reference:draft.reference||'',referenceRole:draft.referenceRole==='person'?'person':'style',
+          output,style,aiPlate:draft.aiPlate===true,reference:draft.reference||'',referenceRole:draft.referenceRole==='person'?'person':'style',
           artDirection:String(draft.artDirection||'').trim().slice(0,360),web:draft.web===true,direction:String(draft.direction||'').slice(0,1000),bg:draft.bg||'',logo:draft.logo||'',
           slides:draft.slides.map(()=>({head:'',body:'',a:'',b:'',quote:'',kind:'flow'}))};
         return await launch({id,rootId:id,output,batchId,version:1,draft:seed,seed,history:[],ownerId:u.id,savedAt:new Date().toISOString()},true,!!batchId);
