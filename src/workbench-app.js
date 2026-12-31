@@ -1,0 +1,1068 @@
+/* 孢子AI 新版工作台：原型界面 + 真实后端接入 */
+(() => {
+  const LS_TOKEN = "raibbit_auth_token";
+  const wb$ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtTime = (s) => String(s || "").slice(0, 16).replace("T", " ");
+  const fmtDay = (s) => String(s || "").slice(0, 10);
+
+  let token = "";
+  try { token = localStorage.getItem(LS_TOKEN) || ""; } catch (e) { /* 隐私模式 */ }
+  let user = null, access = null;
+  let realTasks = [], taskTotal = 0, taskFilter = { topic: "", q: "" };
+  let realProjects = [], realAssets = [];
+  let hallTabReal = 0;
+  let authMode = "login";
+  let wbTaskTimer = null;
+  let wbOrders = [];
+
+  async function wbApi(path, opts = {}) {
+    const headers = Object.assign({ "content-type": "application/json" }, opts.headers || {});
+    if (token) headers.authorization = "Bearer " + token;
+    const r = await fetch(path, { ...opts, headers });
+    let j = {};
+    try { j = await r.json(); } catch (e) { /* 非 JSON */ }
+    if (!r.ok) {
+      const e = new Error(j.error || ("HTTP " + r.status));
+      Object.assign(e, j, { status: r.status });
+      throw e;
+    }
+    return j;
+  }
+  function toast(v) { if (typeof notice === "function") notice(v); }
+
+  /* ---------------------------------------------------------------- 数据 */
+  async function loadTasks() {
+    try { const r = await wbApi("/api/tasks?scope=market"); realTasks = r.items || []; taskTotal = realTasks.length; }
+    catch (e) { realTasks = []; taskTotal = 0; }
+  }
+  async function loadProjects() {
+    if(!user){realProjects=[];return}
+    try { const r = await wbApi("/api/studio-v1/works"); realProjects = r.items || []; }
+    catch (e) { realProjects = []; }
+  }
+  async function loadAssets() {
+    try { const r = await wbApi("/api/assets"); realAssets = r.items || []; }
+    catch (e) { realAssets = []; }
+  }
+  async function loadAccess() {
+    if (!token) { access = null; return; }
+    try { access = await wbApi("/api/video-access"); } catch (e) { access = null; }
+  }
+  async function wbRefresh() {
+    if (token) {
+      try { user = (await wbApi("/api/auth/me")).user; }
+      catch (e) {
+        if (e.status === 401) { token = ""; user = null; try { localStorage.removeItem(LS_TOKEN); } catch (e2) { /* 隐私模式 */ } }
+      }
+    } else user = null;
+    await Promise.all([loadAccess(), loadTasks(), loadProjects(), loadAssets()]);
+    if (page) go(page);
+  }
+
+  /* ---------------------------------------------------------------- 账号 */
+  function ensureAuthDialog() {
+    if (wb$("wbAuth")) return;
+    const d = document.createElement("dialog");
+    d.id = "wbAuth";
+    d.innerHTML = `<div class="between"><b>孢子AI · 账号</b><button type="button" class="small outline" data-a="authclose">关闭</button></div>
+      <div class="row" style="margin:12px 0 6px"><button type="button" class="small outline" data-a="authtab" data-mode="login">登录</button><button type="button" class="small outline" data-a="authtab" data-mode="register">注册</button></div>
+      <label>用户名<input class="field" id="wbAuthUser" maxlength="24" autocomplete="username" placeholder="2–24 个字符"></label>
+      <label>密码<input class="field" id="wbAuthPass" type="password" maxlength="64" autocomplete="current-password" placeholder="至少 6 位"></label>
+      <div id="wbAuthMsg" class="fold" style="display:none"></div>
+      <button type="button" class="dark full" data-a="authsubmit" id="wbAuthSubmit">登录</button>
+      <small>第一个注册的账号自动成为管理员；注册即送启动积分。</small>`;
+    document.body.appendChild(d);
+  }
+  function renderAuthDialog() {
+    ensureAuthDialog();
+    const d = wb$("wbAuth");
+    d.querySelectorAll('[data-a="authtab"]').forEach((b) => {
+      b.className = "small " + (b.dataset.mode === authMode ? "dark" : "outline");
+    });
+    wb$("wbAuthSubmit").textContent = authMode === "login" ? "登录" : "注册";
+    const msg = wb$("wbAuthMsg"); if (msg) { msg.style.display = "none"; msg.textContent = ""; }
+  }
+  function openAuth(mode) {
+    authMode = mode === "register" ? "register" : "login";
+    renderAuthDialog();
+    const d = wb$("wbAuth");
+    if (!d.open) d.showModal();
+    setTimeout(() => wb$("wbAuthUser")?.focus(), 30);
+  }
+  async function submitAuth() {
+    const username = (wb$("wbAuthUser")?.value || "").trim();
+    const pwd = wb$("wbAuthPass")?.value || "";
+    const msg = wb$("wbAuthMsg");
+    const showErr = (t) => { if (msg) { msg.style.display = ""; msg.textContent = t; } };
+    if (!username || pwd.length < 6) return showErr("用户名必填，密码至少 6 位");
+    const btn = wb$("wbAuthSubmit"); if (btn) btn.disabled = true;
+    try {
+      const r = await wbApi("/api/auth/" + authMode, { method: "POST", body: JSON.stringify({ username, password: pwd }) });
+      token = r.token; user = r.user;
+      try { localStorage.setItem(LS_TOKEN, token); } catch (e) { /* 隐私模式 */ }
+      wb$("wbAuth")?.close();
+      await wbRefresh();
+      const next=resume;resume=null;if(next)await next();
+      toast(authMode === "login" ? `欢迎回来，${r.user.username}` : `注册成功，${r.user.username}`);
+    } catch (e) { showErr(e.message || "操作失败"); }
+    finally { if (btn) btn.disabled = false; }
+  }
+  function wbLogout() {
+    releaseQuick();quick=null;online=false;
+    stopFilm();work=null;homeImg=null;direction='';ref=[];resume=null;page="home";brief=sample;
+    token = ""; user = null; access = null;
+    try { localStorage.removeItem(LS_TOKEN); } catch (e) { /* 隐私模式 */ }
+    wb$("wbAcct")?.close();
+    wbRefresh(); toast("已退出登录");
+  }
+  function requireLogin() {
+    if (user) return true;
+    openAuth("login");
+    toast("请先登录或注册（登录后会自动回到当前操作）");
+    return false;
+  }
+
+  const VA_LABEL = { open: "待支付", review: "待核款", more_info: "待补资料", paid: "已开通" };
+  async function openAccount() {
+    if (!user) return openAuth("login");
+    let d = wb$("wbAcct");
+    if (!d) { d = document.createElement("dialog"); d.id = "wbAcct"; document.body.appendChild(d); }
+    let html = `<div class="between"><b>账号与积分</b><button type="button" class="small outline" data-a="acctclose">关闭</button></div>
+      <p><b>${esc(user.username)}</b>（${user.role === "admin" ? "管理员" : "成员"}）· 余额 <b>${user.credits}</b> 积分${user.isMember ? " · 联盟成员" : " · 未入盟"}</p>`;
+    if (user.role === "admin") html += `<div class="fold"><b>视频核款（管理员）</b><div id="wbVaList">读取中…</div><div id="wbVaMsg"></div></div><button type="button" class="outline full" data-a="wbopenlogs">查看运行日志（详细）</button>`;
+    html += `<button type="button" class="outline full" data-a="logout">退出登录</button>`;
+    d.innerHTML = html;
+    if (!d.open) d.showModal();
+    if (user.role === "admin") loadVaOrders();
+  }
+  async function loadVaOrders() {
+    const box = wb$("wbVaList"); if (!box) return;
+    try {
+      const r = await wbApi("/api/admin/video-access/orders");
+      wbOrders = r.items || [];
+      box.innerHTML = wbOrders.length ? wbOrders.map((o) => {
+        const pending = o.state === "review" || o.state === "more_info";
+        return `<div class="item" style="flex-wrap:wrap;gap:6px" data-vacode="${esc(o.code)}">
+          <small>${esc(o.code)}</small><span class="fill">${esc(o.uid)} · ${esc(VA_LABEL[o.state] || o.state)} · ${(Number(o.amountFen || 0) / 100).toFixed(2)} 元${o.receipt ? " · 凭据 " + esc(o.receipt) : ""}</span>
+          ${pending ? `<input class="field" id="wbRec-${esc(o.code)}" placeholder="微信交易单号/凭据" style="width:170px" /><button type="button" class="primary small" data-a="vareview:${esc(o.code)}:approve">确认到账</button><button type="button" class="outline small" data-a="vareview:${esc(o.code)}:more_info">要补资料</button>` : ""}
+        </div>`;
+      }).join("") : `<div class="subtle">暂无视频订单。</div>`;
+    } catch (e) {
+      box.innerHTML = `<div class="subtle">${esc(e.status === 403 ? "当前账号没有核款权限（需服务器开启 RAIBBIT_CAN_RECONCILE=1，且不能审批自己的购买）" : (e.message || "读取失败"))}</div>`;
+    }
+  }
+  async function reviewOrder(code, decision) {
+    const msg = wb$("wbVaMsg");
+    const body = { decision };
+    if (decision === "approve") {
+      const rec = (wb$("wbRec-" + code)?.value || "").trim();
+      if (!rec) { if (msg) msg.textContent = "请先填写微信交易凭据"; return; }
+      Object.assign(body, { amountFen: 990, matchedCode: code, receipt: rec });
+    }
+    try {
+      await wbApi(`/api/admin/video-access/${encodeURIComponent(code)}/review`, { method: "POST", body: JSON.stringify(body) });
+      toast(decision === "approve" ? "已确认到账，该账号后续视频不限条数" : "已标记为需要补充资料");
+      await loadVaOrders();
+    } catch (e) { if (msg) msg.textContent = e.message || "操作失败"; }
+  }
+
+  /* ---------------------------------------------------------------- 视频权益 / 收款 */
+  accessLabel = function () {
+    if (!user) return "首条免费 · 含返修";
+    if (!access) return "视频制作 · 权益";
+    if (access.plan === "unlimited") return "已解锁 · 不限条数";
+    const st = access.order && access.order.state;
+    if (st === "review" || st === "more_info") return "待核款 · 查看进度";
+    if (access.trialState === "used") return "首条可返修 · 解锁更多";
+    if (access.trialState === "reserved") return "首条制作中 · 含返修";
+    return "首条免费 · 含返修";
+  };
+  openPayment = async function (resume = "") {
+    pause(); payResume = resume;
+    if (!requireLogin()) return;
+    const d = wb$("pay");
+    let html = `<div class="between"><b>孢子AI · 视频制作</b><button type="button" class="small outline" data-a="payclose">关闭</button></div>`;
+    try {
+      access = await wbApi("/api/video-access");
+      if (access.plan !== "unlimited" && !access.order) {
+        access = await wbApi("/api/video-access/orders", { method: "POST", body: "{}" });
+      }
+      const order = access.order;
+      if (access.plan === "unlimited") {
+        html += `<h2>已解锁，不限条数</h2><p>该账号已核款开通，后续视频不限制作条数。</p>`;
+      } else if (order && (order.state === "review" || order.state === "more_info")) {
+        html += `<h2>已提交，等待核款</h2><p>请勿重复支付。核对到账记录后，此账号将不限制作条数。</p><div class="fold">订单号　${esc(order.code)}<br>¥9.90　·　一次付费　·　${order.state === "more_info" ? "需补充资料" : "待核款"}</div><p>你仍可继续返修首条视频。</p>`;
+      } else {
+        html += `<h2>一次付费，后续不限条数</h2><p>${access.trialState === "used" ? "首条视频仍可免费返修。制作更多视频只需支付一次。" : "首条视频免费制作，包含返修。从第二条起只需支付一次。"}</p><div class="price">¥9.90</div><img alt="微信收款二维码" width="218" height="218" src="{{PAY_QR}}"><div class="wxline">微信扫码支付　·　一次付费</div><p>如可添加备注，请填写订单号 <b>${esc(order.code)}</b>。支付后点下方按钮提交核款，核实到账后开通。</p><div class="warn">请核对收款方与金额后再付款；提交核款不会直接开通，需管理员核对到账。</div><button type="button" class="dark full" data-a="payreport">我已付款，提交核款</button>`;
+      }
+      if (access.trialState === "used" && access.plan !== "unlimited") html += `<button type="button" class="outline full" data-a="payrevise">回到我的作品</button>`;
+      html += `<small>核款通过后刷新页面即可继续制作；如已付款请保留付款凭据。</small>`;
+    } catch (e) { html += `<p class="warn">${esc(e.message || "读取权益失败")}</p>`; }
+    d.innerHTML = html; if (!d.open) d.showModal();
+  };
+  payAction = async function (id) {
+    if (id === "payview") return openPayment();
+    if (id === "payclose") { wb$("pay")?.close(); return; }
+    if (id === "payrevise") { wb$("pay")?.close(); go("works"); return; }
+    if (id === "payreport") {
+      try {
+        access = await wbApi("/api/video-access");
+        if (!access.order) access = await wbApi("/api/video-access/orders", { method: "POST", body: "{}" });
+        const code = access.order.code;
+        access = await wbApi(`/api/video-access/orders/${encodeURIComponent(code)}/reported`, { method: "POST", body: "{}" });
+        await openPayment(payResume);
+        toast("已提交核款申请，等待核款，请勿重复支付");
+      } catch (e) { toast(e.message || "提交失败"); }
+    }
+  };
+
+  /* ---------------------------------------------------------------- 视图 */
+  const renderNav = function () {
+    wb$("nav").innerHTML = `<div class="logo"><img class="wb-mark" alt="" src="{{MARK_DARK}}"><span>孢子AI</span></div>` +
+      act("新建作品", "new", "primary new", "plus") +
+      ["home", "tasks", "batch", "works", "assets"].map((id, i) => (i === 2 ? '<hr class="navsep">' : '') + act(names[id], id, page === id ? "active" : "", ["home", "news", "batch", "folder", "photo"][i])).join("") +
+      `<div class="foot">${user ? `已登录：${esc(user.username)}<br>${user.role === "admin" ? "管理员" : "成员"} · ${user.credits} 积分` : "未登录 · 登录后可保存作品与制作视频"}<br><button type="button" class="linkBtn" data-a="${user ? "acct" : "login"}">${user ? "账号 / 退出" : "登录 / 注册"}</button>${user && user.role === "admin" ? ` · <button type="button" class="linkBtn" data-a="wbopenlogs">运行日志</button>` : ""}</div>`;
+  };
+  const renderTop = function () {
+    wb$("top").innerHTML = `<b>${names[page] || ""}</b><div class="row"><span class="wb-user">${user ? esc(user.username) + " · " + user.credits + " 积分" : "游客"}</span>${act(accessLabel(), "payview", "licenseBtn")}</div>`;
+  };
+  function renderPage() {
+    if(page==='quick')return showQuick();
+    if(page==="film")return refreshFilm();
+    const views = { home, batch: batchPage, assets, editor, works, tasks: hall };
+    wb$("page").innerHTML = views[page]();
+    if (page === "editor") { paint(); minis(); setscene(); }
+  }
+  go = function (k) {
+    if(page==='film'&&k!=='film'&&work?.dirty&&!work.busy&&!confirm("还有未保存的修改，确定离开吗？"))return;
+    releaseQuick();
+    stopFilm();
+    if(k==='editor'&&mode===0)return openGeneration(sample);
+    if(k==='film'&&!work)k='home';
+    pause(); page = k;
+    renderNav(); renderTop();
+    renderPage();
+    window.scrollTo(0, 0);
+    // 选题大厅每次进入都拉最新任务（后台雷达每天会进新任务）
+    if (k === "tasks") loadTasks().then(() => { if (page === "tasks") { renderNav(); renderTop(); renderPage(); } });
+  };
+
+  home = function () {
+    const unlocked = access && access.plan === "unlimited";
+    const isSample = brief === sample;
+    return `<section id="home"><div class="hero"><h1>想做一条什么视频？</h1><p>说出想法，自动完成封面、分镜和视频。${unlocked ? "当前账号不限制作条数。" : "首条免费，返修也免费。"}</p>
+      <div class="box compose"><div class="tabs">${modes.map((v, i) => act(v, "mode" + i, mode === i ? "on" : "", ["play", "news", "photo"][i])).join("")}</div>
+      <textarea id="brief" aria-label="选题或原文" placeholder="输入选题和要求，或直接粘贴原文。例如，为什么同一条队，换到旁边就慢了？">${E(brief)}</textarea>
+      ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材</div>` : ""}
+      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<select id="speed" aria-label="视频长度"><option value="12">12 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">9 秒 · 3 幕</option></select>`:''}${act('爆料雷达','rdhere','small','news')}</div>${act(isSample?["预览样片","预览图文","预览封面"][mode]:"生成视频","start","primary","next")}</div>
+      <details class="extras"><summary>更多选项</summary><input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求" value="${esc(direction)}">
+      <label><input id="fastWeb" type="checkbox" ${online?'checked':''}> 联网找资料（需服务端配置，将发送选题前 240 字到检索服务）</label> ${act('添加素材','assets','outline small','plus')}</details></div>
+      <input type="file" accept="image/png,image/jpeg,image/webp" hidden id="fxHomeFile">
+      <div class="quick">${act("试试论文示例","sample")} · ${act("批量制作","batch")} · ${act("素材库","assets")}</div></div>
+      <h2>继续创作</h2>${workRows()}</section>`;
+  };
+  workRows = function () {
+    const list = user ? realProjects : [];
+    const rows = list.slice(0, 4).map((p) => `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(p.name || "未命名工程")}</b><br><small>${p.slides || 0} 幕 · ${esc(fmtTime(p.savedAt))}</small></div><span class="pill">作品</span><button type="button" class="outline" data-a="wbopenproj:${esc(p.id)}">继续编辑</button></div>`).join("");
+    return rows + `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(titles[title])}</b><br><small>论文图解 · ${speed} 秒 · 样片</small></div><span class="pill">可编辑</span>${act("继续编辑", "editor", "outline")}</div>`;
+  };
+  works = function () {
+    const list = user ? realProjects : [];
+    const rows = list.map((p) => `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(p.name || "未命名工程")}</b><br><small>${p.slides || 0} 幕 · ${esc(fmtTime(p.savedAt))}${p.headline1 ? " · " + E(p.headline1) : ""}</small></div><span class="pill">${p.legacy?"旧稿导入":p.job?"合成中":p.delivered===p.version?"可下载":p.error?"待重试":"草稿"}</span><button type="button" class="outline" data-a="wbopenproj:${esc(p.id)}">继续编辑</button>${p.legacy?'':act('删除','wbdelproj:'+esc(p.id),'outline')}</div>`).join("");
+    return `<h1 class="title">我的作品</h1><div class="box">${rows || `<div class="fold">${user ? "还没有保存的作品。在首页输入选题或从选题大厅认领任务，生成后会自动保存在这里。" : "登录后查看你的作品。"}</div>`}</div>`;
+  };
+  assets = function () {
+    const lib = realAssets.map((a) => `<div class="item"><img class="thumb" alt="" src="/api/assets/${encodeURIComponent(a.id)}/file"><div class="fill">${E(a.name || a.id)}<br><small>${E(a.type || "素材")} · ${esc(fmtDay(a.createdAt))}</small></div><span class="pill">${E(a.type || "asset")}</span></div>`).join("");
+    const mine = ref.map((r, i) => `<div class="item"><img class="thumb" alt="" src="${r.url}"><div class="fill">${E(r.name)}</div><select data-ref="${i}" aria-label="素材用途">${["Logo 原样叠加", "底图", "人物参考", "风格参考"].map((x, j) => `<option ${j === r.role ? "selected" : ""} value="${j}">${x}</option>`).join("")}</select>${act("移除", "del" + i, "outline")}</div>`).join("");
+    return `<h1>为画面准备素材</h1><p class="muted mb">Logo 按原图叠加；素材上传后保存在服务端，可在作品中使用。</p>
+      <section class="box"><div class="between wrap"><h2>素材库</h2>${act("上传图片", "wbupload", "primary", "up")}</div>${lib || `<div class="fold">还没有服务端素材。上传 PNG / JPG / WebP 图片后会出现在这里。</div>`}</section>
+      <section class="box" style="margin-top:18px"><div class="between wrap"><h2>本次创作（底图和 Logo 会写入视频）</h2>${act("添加本地图片", "upload", "outline", "up")}</div>${mine || `<div class="fold">未添加本地素材。样片可直接用代码图形预览。</div>`}</section>`;
+  };
+  hall = function () {
+    const tabs = act("角度任务", "wbh0", hallTabReal === 0 ? "sel" : "") + act("爆料雷达", "wbh1", hallTabReal === 1 ? "sel" : "");
+    let html = `<div class="between wrap"><h1>选题大厅</h1><small>${taskTotal} 个可认领任务</small></div><div class="halltab">${tabs}</div>`;
+    if (hallTabReal === 1) {
+      if (user && user.role === "admin") {
+        return html + `<div class="box"><div class="between wrap"><h2>爆料雷达</h2>${act("打开完整雷达", "wbradar", "dark", "news")}</div><p class="subtle">爆料雷达保留原有全部能力（信源、筛选、角度发布、导入导出）。点击后在新版工作台内嵌入打开。</p></div>`;
+      }
+      return html + `<div class="box"><div class="fold">爆料雷达仅管理员可用。</div></div>`;
+    }
+    const kw = (taskFilter.q || "").trim().toLowerCase();
+    const list = realTasks.filter((t) => {
+      if (taskFilter.topic && t.topic !== taskFilter.topic) return false;
+      if (kw && ![t.title, t.angleTitle, t.sourceName, t.summary].join(" ").toLowerCase().includes(kw)) return false;
+      return true;
+    });
+    const shown = list.slice(0, 60);
+    const rows = shown.map((t) => `<div class="item" style="display:block">
+      <div class="between wrap"><div class="row wrap"><span class="pill">${t.topic === "bci" ? "脑机接口" : "AI 生命科学"}</span><span class="pill ${t.tier ? "" : "amber"}">${esc(t.tier || "待认领")}</span><small>${esc(t.sourceName || "")} · ${esc(t.date || "")} · 奖励 ${t.reward || 0} 积分</small></div>${act("认领任务", "wbclaim:" + t.id, "outline small")}</div>
+      <p style="margin:8px 0 4px"><b class="fill" style="font-size:16px">${E(t.title)}</b></p>
+      ${t.angleTitle ? `<p class="muted" style="margin:0 0 6px">角度：${E(t.angleTitle)}</p>` : ""}
+      ${t.locked ? `<div class="fold">入盟后可查看爆料摘要与角度细节（当前仅显示公开信息）</div>` : `<div class="fold"><p>${E(t.summary || "")}</p>${t.angle ? `<small>反差：${E(t.angle.contrast || "")}　受众：${E(t.angle.audience || "")}${t.angle.risk ? "　注意：" + E(t.angle.risk) : ""}</small>` : ""}</div>`}
+      <div class="row wrap" style="margin-top:8px">${act("生成视频", "wbgen:" + t.id, "dark small", "play")}</div>
+    </div>`).join("");
+    return html + `<div class="box">
+      <div class="between wrap"><h2>可认领任务</h2><small>${list.length} 个结果${list.length > 60 ? " · 显示前 60 条" : ""}${!user ? " · 登录并入盟后可见摘要" : ""}</small></div>
+      <div class="rfilters"><select id="wbTaskTopic" aria-label="方向"><option value="">全部方向</option><option value="bci" ${taskFilter.topic === "bci" ? "selected" : ""}>脑机接口</option><option value="life" ${taskFilter.topic === "life" ? "selected" : ""}>AI 生命科学</option></select><input id="wbTaskKw" type="search" placeholder="搜标题、角度或信源" value="${esc(taskFilter.q || "")}" /></div>
+      ${rows || `<div class="fold">没有匹配的任务，换个筛选条件试试。</div>`}
+    </div>`;
+  };
+  batchPage = function () {
+    if (!Array.isArray(batch)) batch = [];
+    const ok = batch.filter((x) => x.status === "已完成").length;
+    return `<h1>批量制作</h1><p class="muted mb">每行一个选题，先试做首条，再逐条生成。当前版本逐条在制作台生成，完成后可在「我的作品」查看。</p>
+      <div class="box"><div class="between"><b>短视频　·　${speed} 秒　·　${ref.length} 份素材</b>${act("设置素材", "assets", "outline small")}</div>
+      <textarea class="entry" rows="5" id="draft" aria-label="批量选题">${E(draft)}</textarea>
+      <div class="row wrap">${act("检查并试做首条", "wbBatchCheck", "dark")}</div></div>
+      ${batch.length ? `<div class="box" style="margin-top:18px"><div class="between"><h2>本批次 · ${batch.length} 条</h2><small>已完成 ${ok}</small></div>${batch.map((r, i) => `<div class="item"><small>0${i + 1}</small><div class="fill">${E(r.name)}<br><small>${E(r.note || "")}</small></div><span class="pill ${r.status === "失败" ? "amber" : ""}">${r.status}</span><button type="button" class="outline small" data-a="wbBatchGen:${i}">生成</button></div>`).join("")}</div>` : ""}`;
+  };
+  studioRights = function () {
+    return `<div class="license"><div><b>${esc(accessLabel())}</b><br><small>图文或封面预览，切换至短视频可编辑完整分镜。</small></div><div class="row wrap">${act("切换到短视频", "wbsamplegen", "dark small")}</div></div>`;
+  };
+
+  /* 管理员的完整爆料雷达仍保留旧入口 */
+  function openStudioFrame(url) {
+    let wrap = wb$("wbFrame");
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = "wbFrame";
+      wrap.style.cssText = "position:fixed;inset:0;z-index:9999;background:#f8f8f5;display:flex;flex-direction:column";
+      wrap.innerHTML = `<div style="height:46px;display:flex;align-items:center;gap:12px;padding:0 14px;background:#fff;border-bottom:1px solid #e5e6e0;flex-shrink:0"><button type="button" class="outline small" data-a="wbcloseframe">← 返回工作台</button><b>孢子AI · 制作台</b><span style="margin-left:auto;font-size:12px;color:#646762">请保持页面开启，生成完成后可在「我的作品」查看</span></div><iframe id="wbFrameIframe" style="flex:1;width:100%;border:0;background:#0c1110" allow="clipboard-write"></iframe>`;
+      document.body.appendChild(wrap);
+    }
+    wrap.style.display = "flex";
+    wb$("wbFrameIframe").src = url;
+    document.body.style.overflow = "hidden";
+  }
+  async function closeStudioFrame() {
+    const wrap = wb$("wbFrame"); if (!wrap) return;
+    const f = wb$("wbFrameIframe"); if (f) f.src = "about:blank";
+    wrap.style.display = "none";
+    document.body.style.overflow = "";
+    await Promise.all([loadAccess(), loadProjects(), loadAssets()]);
+    if (page && page !== "editor") go(page); else if (page) go(page);
+  }
+  async function claimTask(id) {
+    if (!requireLogin()) return;
+    try {
+      const r = await wbApi(`/api/tasks/${encodeURIComponent(id)}/claim`, { method: "POST", body: "{}" });
+      user = r.user || user;
+      toast(r.charged ? `已认领，扣除 ${r.charged} 积分入盟` : "任务已认领");
+      await wbRefresh();
+    } catch (e) { toast(e.message || "认领失败"); }
+  }
+  async function genTask(id) {
+    const t = realTasks.find((x) => x.id === id);
+    if (!t) return;
+    if (!user) return returnAfterLogin(()=>genTask(id));
+    const text = [t.title, t.angleTitle ? "角度：" + t.angleTitle : "", t.summary || ""].filter(Boolean).join("\n");
+    await loadAccess();
+    if(access?.plan!=="unlimited"&&access?.trialState==="used")return openPayment();
+    if(t.locked)return toast("请先认领并查看原始材料");
+    await openGeneration(text,[t.sourceName,t.date].filter(Boolean).join(" · "),t.url||"");
+  }
+  async function delProject(id) {
+    if (!requireLogin()) return;
+    if (!confirm("确定删除这个作品？删除后无法恢复。")) return;
+    try { await wbApi(`/api/studio-v1/works/${encodeURIComponent(id)}`, { method: "DELETE" }); toast("作品已删除"); await loadProjects(); go("works"); }
+    catch (e) { toast(e.message || "删除失败"); }
+  }
+  async function handleStart() {
+    if (!String(brief || "").trim()) return toast("先填一段材料");
+    if (brief === sample) return go("editor");
+    if(!user)return returnAfterLogin(handleStart);
+    if(brief.length>8000)return toast('原文超过8000字，请先摘取核心段落');
+    if (!requireLogin()) return;
+    await loadAccess();
+    if(access?.plan!=="unlimited"&&access?.trialState==="used")return openPayment();
+    if(page==='home')await openGeneration(brief);
+  }
+  function batchCheck() {
+    const rows = String(draft || "").split(/\n/).map((v) => v.trim()).filter(Boolean);
+    if (!rows.length) return toast("先填写至少一行选题");
+    if (new Set(rows).size !== rows.length) return toast("发现重复选题，请先核对");
+    batch = rows.map((name, i) => ({ name, status: i === 0 ? "待试做" : "待处理", note: i === 0 ? "点击生成，在制作台试做首条" : "" }));
+    if (!requireLogin()) return;
+    go("batch");
+    openGeneration(rows[0],"","",batch[0]);
+  }
+
+  /* ---------------------------------------------------------------- 事件 */
+  document.addEventListener("click", async (e) => {
+    const el = e.target.closest("[data-a]");
+    if (!el) return;
+    const id = el.dataset.a;
+    const ours = /^(pay|login|acct|logout|auth|new$|sample$|clear$|start$|rdhere$|wbh[01]$|wb|vareview:)/.test(id);
+    if (!ours) return;
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+    try {
+      if (id === "payview") await payAction("payview");
+      else if (id.startsWith("pay")) await payAction(id);
+      else if (id === "login") openAuth("login");
+      else if (id === "acct") await openAccount();
+      else if (id === "logout") wbLogout();
+      else if (id === "acctclose") wb$("wbAcct")?.close();
+      else if (id === "authclose") {resume=null;wb$("wbAuth")?.close();}
+      else if (id === "authtab") { authMode = el.dataset.mode === "register" ? "register" : "login"; renderAuthDialog(); }
+      else if (id === "authsubmit") await submitAuth();
+      else if (id === "new") { online=false;direction="";homeImg=null;ref=[];linkedBrief = null; brief = ""; mode = 0; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
+      else if (id === "sample") { linkedBrief = null; brief = sample; go("home"); }
+      else if (id === "clear") { linkedBrief = null; brief = ""; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
+      else if (id === "start") await handleStart();
+      else if (id === "rdhere") { hallTabReal = user && user.role === "admin" ? 1 : 0; go("tasks"); if (!(user && user.role === "admin")) toast("爆料雷达仅管理员可用，已显示公开选题"); }
+      else if (id === "wbh0") { hallTabReal = 0; go("tasks"); }
+      else if (id === "wbh1") { hallTabReal = 1; go("tasks"); }
+      else if (id === "wbradar") openStudioFrame("/classic?embed=1&view=radar");
+      else if (id.startsWith("wbclaim:")) await claimTask(id.slice(8));
+      else if (id.startsWith("wbgen:")) await genTask(id.slice(6));
+      else if (id.startsWith("wbopenproj:")) await openProject(id.slice(11));
+      else if (id.startsWith("wbdelproj:")) await delProject(id.slice(10));
+      else if (id === "wbupload") wb$("wbPick")?.click();
+      else if (id === "wbcloseframe") await closeStudioFrame();
+      else if (id === "wbopenlogs") openLogs();
+      else if (id === "wbsamplegen") {
+        const d=BitFilm.example(speed);d.title=titles[title];
+        d.slides.forEach((v,i)=>{const j=speed===9&&i===2?3:i;if(JSON.stringify(shots[j])!==JSON.stringify(LetterMovie.shots[j])){v.head=shots[j].lines.join("\n");v.body=shots[j].copy}});
+        mode=0;enter(d,{sample:true},{bg:homeImg||opts().background,logo:opts().logo});
+      }
+      else if (id === "wbBatchCheck") batchCheck();
+      else if (id.startsWith("wbBatchGen:")) { const i = Number(id.slice("wbBatchGen:".length)); const r = batch[i]; if (!r) return; if (!requireLogin()) return; r.status = "制作中"; r.note = "已在制作台打开"; go("batch"); await openGeneration(r.name,"","",r); }
+      else if (id.startsWith("vareview:")) { const p = id.split(":"); await reviewOrder(p[1], p[2]); }
+    } catch (err) { toast(err.message || "操作失败"); }
+  }, true);
+
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "brief") {
+      const b = document.querySelector('[data-a="start"]');
+      if (b) b.innerHTML = (brief === sample ? ["预览样片", "预览图文", "预览封面"][mode] : "生成视频") + icon("next");
+    }
+    if (e.target.id === "wbTaskKw") {
+      taskFilter.q = e.target.value;
+      const pos = e.target.selectionStart;
+      clearTimeout(wbTaskTimer);
+      wbTaskTimer = setTimeout(() => {
+        go("tasks");
+        const el = wb$("wbTaskKw"); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (e2) { /* 忽略 */ } }
+      }, 260);
+    }
+  });
+  document.addEventListener("change", async (e) => {
+    if (e.target.id === "wbTaskTopic") { taskFilter.topic = e.target.value; go("tasks"); }
+    if (e.target.id === "wbPick") {
+      const f = e.target.files?.[0]; e.target.value = "";
+      if (!f) return;
+      try {
+        const r = await fetch(`/api/assets?type=slide&name=${encodeURIComponent(f.name)}`, {
+          method: "POST", headers: { "content-type": f.type || "application/octet-stream", ...(token ? { authorization: "Bearer " + token } : {}) }, body: f
+        });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.error || "上传失败"); }
+        toast("素材已上传"); await loadAssets(); go("assets");
+      } catch (err) { toast(err.message || "上传失败"); }
+    }
+  });
+
+  // Native video editor. The classic iframe is reserved for the admin radar.
+  const prefix='/api/studio-v1', api=(path,body,method=body?'POST':'GET')=>wbApi(prefix+path,{method,body:body?JSON.stringify(body):undefined});
+  const input=(label,key,v,max,rows=1)=>`<label>${label}<textarea aria-label="${label}" rows="${rows}" maxlength="${max}" data-field="${key}">${esc(v)}</textarea></label>`;
+  const option=(v,k,label)=>`<option value="${k}" ${v===k?'selected':''}>${esc(label)}</option>`;
+  const choices=(label,key,v,items)=>`<label>${label}<select data-field="${key}" aria-label="${label}">${Object.entries(items).map(([k,t])=>option(v,k,t)).join('')}</select></label>`;
+  const blank=()=>({head:'',body:'',quote:'',kind:'flow',a:'',b:''});
+  let work=null, resume=null, rafFilm, watch, homeImg=null, direction='';
+  names.film='视频制作';
+  function stopFilm(){
+    cancelAnimationFrame(rafFilm);clearTimeout(watch);
+    if(work)work.playing=false;
+  }
+  function enter(draft,meta={},images={}){
+    stopFilm();
+    work={draft,images,i:0,time:2.45,history:[],message:'',ask:'',...meta};
+    go('film');
+  }
+  function returnAfterLogin(fn){
+    if(user)return fn();
+    resume=fn;openAuth('login');
+  }
+  async function decode(src){
+    const img=new Image();img.src=src;await img.decode();return img;
+  }
+  async function localImage(f){
+    if(!f||!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>10485760)throw Error('请选择10 MB内的 PNG / JPG / WebP');
+    const url=URL.createObjectURL(f);
+    try{return await decode(url)}finally{URL.revokeObjectURL(url)}
+  }
+  async function fetchFile(path){
+    const r=await fetch(prefix+path,{headers:{Authorization:'Bearer '+token}});
+    if(!r.ok)throw Error('文件读取失败，请检查登录状态');
+    return r.blob();
+  }
+  async function storeImages(w){
+    for(const key of ['bg','logo']){
+      const img=w.images[key];
+      if(!img||w.draft[key])continue;
+      const c=document.createElement('canvas'),k=Math.min(1,2560/Math.max(img.width,img.height));
+      c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      const data=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+      if(!data)throw Error('图片转换失败');
+      w.draft[key]=(await wbApi(prefix+'/images',{method:'POST',headers:{'content-type':'image/png'},body:data})).id;
+    }
+  }
+  async function openGeneration(text,source='',url='',row=null){
+    const images={bg:homeImg||opts().background,logo:opts().logo};
+    if(text===sample){
+      enter(BitFilm.example(speed),{sample:true,row,ask:direction},images);
+      if(direction&&user)await askAgent(false);
+      return;
+    }
+    return startQuick(text,source,url,row,images);
+  }
+  async function openProject(id){
+    const item=realProjects.find(p=>p.id===id);
+    if(!item)throw Error('请刷新作品列表');
+    if(item.legacy){
+      const p=(await wbApi('/api/projects/'+encodeURIComponent(id))).project;
+      if(p.ownerId!==user.id)throw Error('旧工程没有可验证的账号归属');
+      const clean=v=>String(v||'').replace(/\[\/?[^\]]{1,12}\]/g,'').trim();
+      const old=(p.slides||[]).map(s=>clean(s.copy));
+      const title=clean([p.headline1,p.headline2,p.headline3].join(''))||p.name;
+      const d={...BitFilm.example(old.length===3?9:12),title,brief:[title,...old].join('\n'),source:clean(p.meta)||'旧稿 · 请核对原始出处',url:''};
+      d.slides=d.slides.map((_,i)=>{const [head,...rest]=(old[i]||'').split('\n');return {...blank(),head,body:rest.join(''),quote:head}});
+      const images={};
+      if(p.assets?.master)images.bg=await decode('/api/assets/'+encodeURIComponent(p.assets.master)+'/file');
+      enter(d,{legacyId:id,message:'已导入旧稿和可读取底图。旧动画、音乐不迁移，最多取四幕。请核对出处并用导演重排，保存为新版副本。'},images);
+      return;
+    }
+    const state=await api('/works/'+id),images={};
+    for(const key of ['bg','logo']){
+      if(!state.draft[key])continue;
+      const url=URL.createObjectURL(await fetchFile('/images/'+state.draft[key]));
+      try{images[key]=await decode(url)}finally{URL.revokeObjectURL(url)}
+    }
+    if(state.quick||!state.draft.title||!state.draft.slides.every(s=>s.head&&s.body)){
+      quick={...state,images};return go('quick');
+    }
+    enter(state.draft,state,images);
+  }
+  function filmView(){
+    const w=work,d=w.draft,s=d.slides[w.i],busy=w.busy||!!w.job;
+    const slider=(key,t,min,max)=>`<label>${t} <output>${d[key]}%</output><input aria-label="${t}" type="range" min="${min}" max="${max}" data-field="${key}" value="${d[key]}"></label>`;
+    const tabs=d.slides.map((v,i)=>`<button data-a="fxScene${i}" class="${i===w.i?'chosen':''}">0${i+1}　${esc(v.head.split('\n')[0]||['提问','解释','证据','答案'][i])}</button>`).join('');
+    const changes=[];
+    if(w.proposal){
+      const next=w.proposal;
+      for(const k of ['title','top','bottom','tone','shade'])if(next[k]!==d[k])changes.push([''+({title:'标题',top:'上边距',bottom:'下边距',tone:'色调',shade:'遮罩'})[k],d[k],next[k]]);
+      d.slides.forEach((v,i)=>{for(const k of ['head','body','quote','kind','a','b'])if(v[k]!==next.slides[i][k])changes.push(['第'+(i+1)+'幕 · '+({head:'画面标题',body:'正文',quote:'依据',kind:'动画',a:'主词',b:'副词'})[k],v[k],next.slides[i][k]])});
+    }
+    return `<div class="between wrap mb"><h1 style="font-size:26px">${w.id?'编辑作品':w.sample?'手写输入实验':'编排分镜'}</h1>
+      <div class="row wrap">${act('导出封面','fxCover','outline')}${w.delivered?act(w.delivered===w.version&&!w.dirty?'下载 MP4':'下载上次成片','fxMovie','outline'):''}
+      <button data-a="fxSave" class="outline" ${busy?'disabled':''}>保存草稿</button>
+      <button data-a="fxRender" class="primary" ${busy?'disabled':''}>${w.job?'正在合成':w.delivered?'返修并生成 MP4':'生成真实视频'}</button></div></div>
+      <div class="filmgrid"><div>
+      <div class="filmstatus" role="status" id="filmStatus">${esc(w.error||w.message||(w.sample?'可直接改稿，第一幕就是封面。':'首幕即封面，确认后生成。'))}</div>
+      <fieldset ${w.busy?'disabled':''} class="studioFields">
+      <section class="box director">${w.job?'<small>成片正在合成。可以继续提要求，修改将用于下一版。</small>':''}<div class="between"><b>AI 导演</b><select aria-label="修改范围" id="fxScope">${option(w.single?'one':'all','all','整条视频')}${option(w.single?'one':'all','one','只改第 '+(w.i+1)+' 幕')}</select></div>
+      ${w.history.length?'<details '+(w.proposal?'open':'')+'><summary>对话记录</summary>'+w.history.map(a=>'<p><b>'+esc(a.who)+'</b>　'+esc(a.text)+'</p>').join('')+'</details>':''}
+      <textarea rows="2" id="fxPrompt" aria-label="导演要求" maxlength="1000" placeholder="例如：第一幕用一个生活里的反常识问题，最后一句回答它。">${esc(w.ask)}</textarea>
+      <div class="between wrap"><small>会将原文、分镜及近几轮对话交给已配置的模型。</small><div>${w.undo?act('撤销上次修改','fxUndo','outline small'):''} ${act('发送要求','fxAsk','dark small')}</div></div>
+      ${w.proposal?`<div class="diff">${changes.map(([k,a,b])=>'<p><b>'+k+'</b>　<del>'+esc(a)+'</del> → '+esc(b)+'</p>').join('')}${act('应用修改','fxApply','primary small')}${act('放弃','fxDrop','outline small')}</div>`:''}</section>
+      </fieldset><fieldset ${busy?'disabled':''} class="studioFields">
+      <section class="box">${input('发布标题','title',d.title,42)}
+      <div class="filmTabs">${tabs}</div>
+      ${input(w.i?'画面标题':'封面标题 · 两行以内','head',s.head,24,2)}
+      ${input('正文 · 本幕新增的信息','body',s.body,54,2)}
+      <div class="filmInputs">${choices('代码动画','kind',s.kind,BitFilm.kinds)}${input('主词 / 数值','a',s.a,10)}${input('副词 / 单位','b',s.b,10)}</div>
+      ${input('本幕依据 · 从原文摘录','quote',s.quote,180,2)}
+      <details ${!d.title?'open':''}><summary>原文与出处</summary>${input('原文','brief',d.brief,8000,5)}${input('片上来源','source',d.source,36)}${input('原始链接 / DOI','url',d.url,512)}</details></section>
+      </fieldset></div>
+      <aside class="filmAside"><div class="previewPaper"><canvas width="1080" height="1920" id="fxCanvas"></canvas>
+      <div class="row">${act('播放','fxPlay','small')}<input aria-label="时间轴" id="fxSeek" type="range" step=".01" min="0" max="${d.slides.length*3-.01}" value="${w.time}"><small>${d.slides.length*3}s</small>${act('存图','fxStill','small')}</div></div>
+      <fieldset class="studioFields box" ${busy?'disabled':''}><div class="between"><b>全片底板</b>${act(w.images.bg?'换底图':'上传底图','fxPick','outline small')}${w.images.bg?act('移除','fxClear','small'):''}</div>
+      <input type="file" hidden id="fxFile" accept="image/png,image/jpeg,image/webp">
+      <small>建议 1080 × 1920，带刊头或页脚时调整留白。</small>
+      <div class="filmInputs">${choices('版面','tone',d.tone,{paper:'纸白',night:'墨绿'})}${w.images.bg?choices('缩放','fit',d.fit,{cover:'铺满裁切',contain:'完整显示'}):''}
+      ${choices('转场音','sound',String(!!d.sound),{true:'轻音',false:'静音'})}</div>
+      ${w.images.bg?slider('top','上留白',6,20)+slider('bottom','下留白',7,22)+slider('shade','阅读遮罩',0,100):''}</fieldset></aside></div>`;
+  }
+  function frame(){
+    const w=work,c=wb$('fxCanvas');if(!c||!w)return;
+    try{BitFilm.draw(c,w.draft,w.time,w.images.bg,w.images.logo);w.layoutError=''}
+    catch(e){w.layoutError=e.message;wb$('filmStatus').textContent=e.message}
+    wb$('fxSeek').value=w.time;
+  }
+  function refreshFilm(){
+    stopFilm();if(page!=='film'||!work)return;
+    wb$('page').innerHTML=filmView();frame();
+    if(work.job)pollFilm(work);
+  }
+  function seekFilm(t){
+    const w=work;w.time=t;w.i=Math.floor(t/3);frame();
+  }
+  function playFilm(){
+    const w=work;
+    if(w.playing){refreshFilm();return}
+    const end=w.draft.slides.length*3;
+    document.querySelectorAll(".studioFields").forEach(el=>el.disabled=true);w.playing=true;wb$('fxPlay').textContent='暂停';
+    const start=performance.now()-(w.time>end-.05?0:Math.floor(w.time/3)*3000);
+    function tick(){
+      if(!w.playing||work!==w)return;
+      const time=(performance.now()-start)/1000;
+      seekFilm(Math.min(time,end-.01));
+      if(time>=end){refreshFilm();return}
+      rafFilm=requestAnimationFrame(tick);
+    }
+    tick();
+  }
+  function pollFilm(w){
+    watch=setTimeout(async()=>{
+      if(w!==work||page!=='film')return;
+      try{
+        const st=await api('/works/'+w.id+'/status');
+        if(w!==work||page!=='film')return;
+        if(st.version!==w.version)throw Error('已有其他修改');
+        Object.assign(w,st);w.message=st.job?'正在合成 '+st.job.progress+'% · 可离开，稍后在我的作品查看':st.delivered===st.version?'已完成，可下载 MP4。':'任务中断，请重试';
+        if(w.job){
+          wb$('filmStatus').textContent=w.message;
+          pollFilm(w);return;
+        }
+        if(!w.job){
+          if(w.row){w.row.status=st.delivered===st.version?'已完成':'失败';w.row.note=w.message}
+          await Promise.all([loadProjects(),loadAccess()]);renderTop();
+        }
+        refreshFilm();
+      }catch(e){w.message=e.message+'，请从我的作品重新打开';w.job=null;refreshFilm()}
+    },1200);
+  }
+  function changed(w){
+    w.dirty=true;w.proposal=null;w.error='';w.message='有未保存的修改';
+  }
+  async function askAgent(initial=false){
+    const w=work;if(!w||w.busy)return;
+    const request=(initial?'依据原文生成完整分镜。':'')+w.ask.trim();
+    if(!request)return toast('请写下要求');
+    w.proposal=null;w.error='';w.message='导演正在读原文、检查分镜…';w.busy=true;refreshFilm();
+    try{
+      const r=await api('/direct',{draft:w.draft,history:w.history,request,initial,scope:!initial&&w.single?w.i+1:0});
+      w.history=[...w.history,{who:'我',text:request},{who:'导演',text:r.reply}].slice(-12);
+      w.ask='';w.message=r.reply;w.dirty=true;
+      if(initial&&r.proposal){w.draft=r.proposal;w.message+=' 请核对分镜与出处。'}
+      else w.proposal=r.proposal||null;
+    }catch(e){w.message=e.message+'。原稿保留，可手动编辑或重新发送。'}
+    finally{w.busy=false;if(w===work)refreshFilm()}
+  }
+  async function saveFilm(render){
+    const w=work;if(w.busy||w.job)return;
+    if(w.proposal)return toast('请先应用或放弃导演的修改');
+    if(render&&w.layoutError)return toast(w.layoutError);
+    w.busy=true;w.error='';w.message='正在保存作品和底图…';refreshFilm();
+    try{
+      await storeImages(w);
+      const route='/works'+(w.id?'/'+w.id:'');
+      const info=await api(route,{draft:w.draft,history:w.history,legacyId:w.legacyId,version:w.version},w.id?'PUT':'POST');
+      Object.assign(w,info);w.dirty=false;w.message='已保存到我的作品';
+      await loadProjects();
+      if(render){
+        const state=await api('/works/'+w.id+'/render',{version:w.version});
+        Object.assign(w,state);w.message='正在合成，可离开页面，稍后在我的作品查看';
+      }
+    }catch(e){w.message=e.message;if(e.status===402)await openPayment()}
+    finally{w.busy=false;if(w===work)refreshFilm()}
+  }
+  document.addEventListener('click',async e=>{
+    const k=e.target.closest('[data-a]')?.dataset.a;if(!k||!k.startsWith('fx'))return;
+    e.stopImmediatePropagation();e.preventDefault();
+    const w=work;
+    try{
+      if(k==='fxHome')return wb$('fxHomeFile').click();
+      if(k==='fxHomeClear'){homeImg=null;return go('home')}
+      if(k==='fxPlay')return playFilm();
+      if(k==='fxPick')return wb$('fxFile').click();
+      if(k==='fxCover'){
+        const c=document.createElement('canvas');c.width=1080;c.height=1920;
+        BitFilm.draw(c,w.draft,2.48,w.images.bg,w.images.logo);
+        return c.toBlob(b=>save(b,'孢子AI-cover.png'));
+      }
+      if(k==='fxStill')return wb$('fxCanvas').toBlob(b=>save(b,'孢子AI-'+(w.i+1)+'.png'));
+      if(k==='fxMovie')return save(await fetchFile('/works/'+w.id+'/movie'),'孢子AI.mp4');
+      if(k==='fxAsk')return returnAfterLogin(()=>askAgent(!w.draft.title&&!w.single));
+      if(k==='fxSave'||k==='fxRender')return returnAfterLogin(()=>saveFilm(k==='fxRender'));
+      if(k.startsWith('fxScene'))seekFilm(Number(k.slice(7))*3+2.45);
+      if(k==='fxClear'){w.undo=null;delete w.images.bg;delete w.draft.bg;Object.assign(w.draft,{top:13,bottom:16});changed(w)}
+      if(w.job&&['fxApply','fxUndo'].includes(k))return toast('正在生成当前版本，完成后即可应用修改');
+      if(k==='fxApply'&&w.proposal){w.undo=w.draft;w.draft=w.proposal;changed(w)}
+      if(k==='fxDrop'){w.proposal=null;w.message='已保留原稿'}
+      if(k==='fxUndo'&&w.undo){w.draft=w.undo;w.undo=null;changed(w)}
+      refreshFilm();
+    }catch(err){toast(err.message)}
+  },true);
+  document.addEventListener('input',e=>{
+    const w=work,x=e.target;
+    if(x.id==='fastWeb'){online=x.checked;return}
+    if(x.id==='fxDirection'){direction=x.value;return}
+    if(!w||page!=='film')return;
+    if(x.id==='fxSeek'){stopFilm();seekFilm(+x.value);return}
+    if(x.id==='fxPrompt'){w.ask=x.value;return}
+    if(x.id==='fxScope'){w.single=x.value==='one';return}
+    const k=x.dataset.field;if(!k)return;
+    if(w.playing){stopFilm();wb$('fxPlay').textContent='播放'}
+    const dest=['head','body','a','b','kind','quote'].includes(k)?w.draft.slides[w.i]:w.draft;
+    dest[k]=x.type==='range'?+x.value:k==='sound'?x.value==='true':x.value;
+    if(x.type==='range')x.parentElement.querySelector('output').textContent=x.value+'%';
+    if(k==='head')document.querySelector('.filmTabs .chosen').textContent='0'+(w.i+1)+'　'+x.value.split('\n')[0];
+    w.undo=null;document.querySelector('[data-a=fxUndo]')?.remove();changed(w);wb$('filmStatus').textContent=w.message;document.querySelector('.diff')?.remove();frame();
+  });
+  document.addEventListener('change',async e=>{
+    const x=e.target;
+    if(x.id==='fxSeek')return refreshFilm();
+    if(!['fxFile','fxHomeFile'].includes(x.id)||!x.files[0])return;
+    try{
+      const img=await localImage(x.files[0]);
+      if(x.id==='fxHomeFile'){homeImg=img;go('home');return}
+      work.images.bg=img;delete work.draft.bg;work.undo=null;changed(work);refreshFilm();
+    }catch(err){toast(err.message)}
+  });
+  const style=document.createElement('style');
+  style.textContent=`.filmgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,36%);gap:24px;align-items:start}.studioFields{border:0;padding:0;margin:0;min-width:0}.filmgrid .box{padding:17px;margin:0 0 14px}.filmgrid label{display:block;font-size:13px;color:#58605d;margin:9px 0}.filmgrid textarea,.filmgrid select{font-size:15px;color:#152b25;padding:9px;border:1px solid #d9e0da;border-radius:9px;background:#fcfdfa;display:block;width:100%;margin-top:4px;resize:vertical}.filmgrid textarea{min-height:0}.filmgrid input[type=range]{width:100%;accent-color:#136452;min-width:0}.filmgrid #fxScope{width:auto}.filmgrid .director{background:#f2f8f3}.filmInputs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.filmTabs{display:flex;gap:5px;margin:16px 0}.filmTabs button{flex:1;background:#f5f5f1;text-align:left;font-size:13px;padding:10px 8px;overflow-wrap:anywhere}.filmTabs .chosen{background:#174e43;color:white}.filmstatus{font-size:14px;padding:10px 0;color:#195b49;white-space:pre-line}.previewPaper{background:#e0e6de;padding:12px;border-radius:16px;margin-bottom:12px}.filmAside{position:sticky;top:10px;min-width:0}.filmgrid canvas{width:min(100%,31vh);height:auto;display:block;aspect-ratio:9/16;margin:auto;border-radius:5px;box-shadow:0 2px 10px #10271916}.filmgrid summary{cursor:pointer;font-size:14px;margin:10px 0}.filmgrid p{white-space:pre-wrap;overflow-wrap:anywhere}.diff{font-size:14px}.diff del{color:#927f78}.filmgrid small{font-size:12px}.filmgrid .row button{white-space:nowrap}.studioFields[disabled]{opacity:.7}@media(max-width:920px){.filmgrid{display:flex;flex-direction:column-reverse}.filmgrid>*,.filmAside{width:100%;position:static}.filmgrid .box{padding:10px}.filmTabs{flex-wrap:wrap}.filmTabs button{min-width:41%}}`;
+  document.head.appendChild(style);
+
+  // Prompt → durable work → result. The form editor is an explicit secondary action.
+  let quick=null, quickTimer, movieUrl='', online=false;
+  names.quick='生成视频';
+  const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('');
+  function releaseQuick(){
+    clearTimeout(quickTimer);
+    if(movieUrl)URL.revokeObjectURL(movieUrl);
+    movieUrl='';
+  }
+  function visible(q){return page==='quick'&&quick===q}
+  async function queueQuick(q){
+    if(q.sending)return;
+    q.sending=true;q.error='';q.job={phase:'upload'};
+    if(visible(q))showQuick();
+    try{
+      await storeImages(q);
+      if(!visible(q))return;
+      const result=await api('/quick',{draft:q.draft,requestId:q.key});
+      Object.assign(q,result);
+      if(!q.job&&q.id&&visible(q))await latest(q);
+      await loadProjects();
+    }catch(e){
+      q.job=null;q.error=e.message;
+      if(e.status===402&&visible(q))await openPayment();
+    }finally{q.sending=false;if(visible(q))showQuick()}
+  }
+  function startQuick(text,source,url,row,images){
+    const draft={brief:text,source,url,direction,web:online&&text===brief&&!row&&!source,slides:Array.from({length:speed/3},blank)};
+    const q={draft,prompt:text,images,row,key:randomId(),job:{phase:'upload'}};
+    quick=q;go('quick');return queueQuick(q);
+  }
+  async function latest(q){
+    const state=await api('/works/'+q.id);
+    if(!visible(q))return;
+    Object.assign(q,state);
+    if(!q.job){
+      if(q.row){q.row.status=q.error?'失败':'已完成';q.row.note=q.error||'已在我的作品保存'}
+      await Promise.all([loadProjects(),loadAccess()]);
+      if(!visible(q))return;
+      renderTop();
+    }
+    showQuick();
+  }
+  function followQuick(q){
+    clearTimeout(quickTimer);
+    quickTimer=setTimeout(async()=>{
+      if(!visible(q))return;
+      try{
+        const st=await api('/works/'+q.id+'/status');
+        if(!visible(q))return;
+        if(!st.job||st.planned&&!q.draft.title)return await latest(q);
+        Object.assign(q,st);showQuick();
+      }catch{
+        if(!visible(q))return;
+        q.network=true;q.error='暂时无法读取进度，已提交的任务会继续处理。';q.job=null;showQuick();
+      }
+    },1350);
+  }
+  function resultSources(d){
+    const links=(d.references||[]).map(x=>{
+      let href='';try{const u=new URL(x.url);if(u.protocol==='https:')href=u.href}catch{}
+      return '<p>'+(href?'<a target="_blank" rel="noopener noreferrer" href="'+esc(href)+'">'+esc(x.name)+'</a>':esc(x.name))+' · '+esc(x.text)+'</p>';
+    }).join('');
+    return '<details><summary>查看分镜与依据</summary>'+d.slides.map((v,i)=>'<p><b>0'+(i+1)+'　'+esc(v.head.replace(/\n/g,''))+'</b><br>'+esc(v.body)+'</p>').join('')+
+      (links||'<p>'+esc(d.source)+'</p>')+'</details>';
+  }
+  function showQuick(){
+    const q=quick;if(!q||!visible(q))return;
+    releaseQuick();
+    const d=q.draft,phase=q.job?.phase;
+    const ready=q.delivered&&q.version===q.delivered&&!q.job;
+    const ok=!!d?.title&&d.slides.every(s=>s.head&&s.body);
+    const title=ok?d.title:q.prompt||d?.brief||'未完成的选题';
+    const fail=!ready&&!q.job;
+    const step={upload:0,research:0,writing:1,rendering:2}[phase]??2;
+    const heading=ready?'视频已生成':fail?(q.network?'正在等待连接':'还差一步'):(['整理素材','编写分镜','合成视频'][step]);
+    const actions=ready?`<div class="row wrap">${act('下载视频','fastDownload','primary','down')}${act('保存封面','fastCover','outline')}${act('精修','fastEdit','outline')}</div>
+      <div class="reply"><b>要改哪里？</b><textarea id="fastText" maxlength="1000" placeholder="比如，把第二幕改得更口语，保留其他内容。">${esc(q.note||'')}</textarea><div class="between wrap"><small>AI 导演将按要求生成新版</small><button data-a="fastRevise" class="dark" ${q.busy?'disabled':''}>${q.busy?'正在修改…':'修改并生成'}</button></div></div>
+      <div id="fastMsg" role="status">${esc(q.message||'')}</div>
+      ${d.provenance?.mode==='editorial'?'<small>模型未交付完整脚本，本条采用已审校的专题素材。</small>':''}
+      ${d.provenance?.mode==='extract'?'<small>模型未交付完整脚本，本条使用原文摘编。</small>':''}
+      ${d.provenance?.web==='unavailable'?'<small>联网检索未完成，使用已有资料。</small>':''}
+      ${resultSources(d)}`:
+      fail?`<p role="alert">${esc(q.error||'上次没有生成完整分镜，原要求已保留。')}</p>
+        <div class="row wrap">${act(q.network?'重新连接':ok?'重试合成':'重新生成','fastRetry','primary')}${act('修改要求','fastBack','outline')}${ok?act('精修','fastEdit','outline'):''}</div>`:
+      `<div class="timeline">${['整理素材','编写分镜','合成视频'].map((v,i)=>'<span class="'+(step>=i?'running':'')+'">'+(i<step?'✓':'0'+(i+1))+'　'+v+'</span>').join('')}</div>
+       <p class="muted">${q.id?'已保存，可以离开。稍后从「我的作品」查看。':'正在提交，请稍候。'}</p>
+       ${ok?resultSources(d):''}`;
+    wb$('page').innerHTML=`<section class="fastStage">
+      <div class="screen">${ok?'<canvas id="fastPoster" width="1080" height="1920"></canvas>':'<div class="fastPulse"><i></i><i></i><i></i><i></i><i></i></div>'}
+        ${ready?'<video id="fastPlayer" aria-label="成片预览" playsinline muted autoplay controls loop></video>':''}
+        ${!ok?'<span>孢子AI</span>':''}</div>
+      <article><div class="eyebrow" role="status">${heading}${phase==='rendering'?'　'+Math.min(99,q.job.progress||0)+'%':''}</div>
+      <h1>${esc(title.slice(0,84))}${title.length>84?'…':''}</h1>
+      <small>${d.slides.length*3} 秒　·　${d.slides.length} 幕　·　竖屏 9∶16</small>${actions}</article></section>`;
+    const canvas=wb$('fastPoster');
+    if(canvas)BitFilm.draw(canvas,d,2.5,q.images.bg,q.images.logo);
+    if(ready){
+      const player=wb$('fastPlayer');
+      player.poster=canvas.toDataURL('image/jpeg',.9);
+      player.onerror=()=>{player.remove();const msg=wb$('fastMsg');if(msg)msg.textContent='当前浏览器无法播放，请下载 MP4 查看。'};
+      fetchFile('/works/'+q.id+'/movie').then(blob=>{
+        if(visible(q)&&player.isConnected){movieUrl=URL.createObjectURL(blob);player.src=movieUrl}
+      }).catch(()=>player.onerror());
+    }else if(q.job&&q.id&&!q.sending)followQuick(q);
+  }
+  async function reviseQuick(q){
+    const request=wb$('fastText').value.trim();
+    if(!request)return toast('请写一句修改要求');
+    if(q.busy)return;
+    q.note=request;q.busy=true;
+    const btn=wb$('page').querySelector('[data-a=fastRevise]');
+    btn.disabled=true;btn.textContent='正在修改…';
+    try{
+      const history=q.history||[],draft=q.draft;
+      const m=/只(?:改|修改|调整|重写)?第?([一二三四1234])幕/.exec(request);
+      const scope=m?(Number(m[1])||' 一二三四'.indexOf(m[1])):0;
+      const r=await api('/direct',{draft,request,scope,history,initial:false});
+      if(!visible(q))return;
+      if(!r.proposal){q.message=r.reply;return}
+      const turns=[...history,{who:'我',text:request},{who:'导演',text:r.reply}].slice(-12);
+      const path='/works/'+q.id;
+      const saved=await api(path,{version:q.version,draft:r.proposal,history:turns},'PUT');
+      Object.assign(q,saved,{history:turns,draft:r.proposal,note:'',message:r.reply});
+      const job=await api(path+'/render',{version:q.version});
+      Object.assign(q,job);
+    }catch(e){q.message=e.message;q.error=e.message}
+    finally{q.busy=false;if(visible(q))showQuick()}
+  }
+  document.addEventListener('click',async e=>{
+    const k=e.target.closest('[data-a]')?.dataset.a;
+    if(!k?.startsWith('fast'))return;
+    e.stopImmediatePropagation();e.preventDefault();
+    const q=quick;
+    if(!q||q.busy)return;
+    try{
+      if(k==='fastEdit')return enter(q.draft,{id:q.id,version:q.version,history:q.history||[],delivered:q.delivered},q.images);
+      if(k==='fastDownload')return save(await fetchFile('/works/'+q.id+'/movie'),'孢子AI.mp4');
+      if(k==='fastCover')return wb$('fastPoster').toBlob(b=>save(b,'孢子AI-cover.png'));
+      if(k==='fastRevise')return await reviseQuick(q);
+      if(k==='fastBack'){online=q.draft.web===true;brief=q.prompt||q.draft.brief;speed=q.draft.slides.length*3;homeImg=q.images.bg;mode=0;direction=q.direction||q.draft.direction||'';return go('home')}
+      if(k==='fastRetry'){
+        if(!q.id)return await queueQuick(q);
+        if(q.network){q.network=false;return await latest(q)}
+        q.busy=true;
+        try{
+          const action=q.delivered?'render':'retry';
+          Object.assign(q,await api('/works/'+q.id+'/'+action,{version:q.version}));
+          if(visible(q))showQuick();
+        }finally{q.busy=false}
+      }
+    }catch(err){if(err.status===402)return openPayment();toast(err.message)}
+  },true);
+  const quickStyle=document.createElement('style');
+  quickStyle.textContent=`
+  #home .hero{max-width:930px;margin:clamp(30px,8vh,110px) auto 52px}
+  #home .hero h1{font-size:clamp(30px,3vw,44px);letter-spacing:-1px}
+  #home .compose{box-shadow:0 12px 48px #123e3310;border-radius:24px;padding:19px 22px}
+  #home #brief{min-height:148px;font-size:18px}#home .tools .row{gap:6px}
+  #home .tools .row button,#home .tools select{font-size:14px}
+  #home .extras{padding:10px 6px 2px;font-size:13px;color:#606760}#home .extras summary{cursor:pointer}
+  .fastStage{max-width:980px;margin:clamp(25px,7vh,76px) auto;display:grid;align-items:center;grid-template-columns:minmax(250px,38%) minmax(0,1fr);gap:clamp(22px,5vw,78px)}
+  .fastStage h1{font-size:clamp(24px,2.2vw,36px);line-height:1.38;overflow-wrap:anywhere;margin:14px 0}.fastStage article{min-width:0}
+  .fastStage .screen{width:100%;max-width:39vh;justify-self:center;aspect-ratio:9/16;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:22px;background:radial-gradient(ellipse at 63% 34%,#246859,#0c342d 60%,#08211d);box-shadow:0 24px 45px #08231b1c}
+  .fastStage canvas,.fastStage video{width:100%;height:100%;position:absolute;inset:0}
+  .fastStage .screen span{color:#bddcd1;position:absolute;bottom:10%;font:500 11px sans-serif;letter-spacing:2px}
+  .fastStage .reply{margin:26px 0 12px;border:1px solid #dbe0da;padding:16px;background:#fff;border-radius:18px}
+  .fastStage textarea{width:100%;line-height:1.6;border:none;padding:12px 0;resize:vertical;min-height:80px}
+  .fastStage .row{margin-top:22px;gap:9px}.fastStage p,.fastStage details{margin:18px 0 10px;overflow-wrap:anywhere}
+  .fastStage details{color:#526059;font-size:14px}.fastStage summary{cursor:pointer}.fastStage a{color:#186753}
+  .fastStage .timeline{display:flex;gap:9px;margin:32px 0 17px;font-size:13px}.timeline span{flex:1;color:#8e988f;border-top:4px solid #e2e5e0;padding-top:10px}.timeline span.running{color:#166651;border-color:#16715a}
+  .fastPulse{display:flex;gap:8px;align-items:center;height:74px}.fastPulse i{display:block;width:7px;height:100%;background:#a9f3cd;animation:wave 1.2s ease-in-out infinite alternate;border-radius:8px}.fastPulse i:nth-child(2n){animation-delay:-.55s}.fastPulse i:nth-child(3){animation-delay:-1s;background:#ffc689}
+  @keyframes wave{0%{transform:scaleY(.25)}100%{transform:scaleY(1)}}
+  @media(max-width:800px){.fastStage{grid-template-columns:1fr;max-width:510px}.fastStage .screen{width: min(65vw,26vh)}.fastStage article{text-align:left}.fastStage .row button{font-size:14px;padding:10px}.fastStage .timeline{font-size:12px}#home .compose{padding:13px}}
+  @media(prefers-reduced-motion:reduce){.fastPulse i{animation:none}}
+  `;
+  document.head.appendChild(quickStyle);
+
+  /* ---------------------------------------------------------------- 管理员运行日志（详细） */
+  const logState = { source: "server", level: "all", lines: "300", order: "asc", q: "", auto: true, timer: null, data: null };
+  const LOG_LEVEL_LABEL = { log: "信息", warn: "警告", error: "错误", crash: "崩溃", exit: "退出", raw: "原始" };
+  const logStatusClass = (s) => s >= 500 ? "s5" : s >= 400 ? "s4" : s >= 300 ? "s3" : "s2";
+  const fmtBytes = (n) => { const b = Number(n) || 0; return b < 1024 ? b + " B" : b < 1048576 ? (b / 1024).toFixed(1) + " KB" : (b / 1048576).toFixed(2) + " MB"; };
+  const fmtNum = (n) => Number(n || 0).toLocaleString("zh-CN");
+  function ensureLogDialog() {
+    if (wb$("wbLogs")) return;
+    const d = document.createElement("dialog");
+    d.id = "wbLogs";
+    d.innerHTML = `<div class="logHead"><div><b>运行日志（管理员）</b><span id="logSummary" class="logSummary">读取中…</span></div><button type="button" class="small outline" id="logClose">关闭</button></div>
+      <div class="logBar">
+        <select id="logSource" class="field" aria-label="日志文件"><option value="server">服务日志 server.log</option><option value="old">上一份 server.log.old</option><option value="radar">雷达日志 radar-daily.log</option></select>
+        <select id="logLevel" class="field" aria-label="级别"><option value="all">全部级别</option><option value="error">错误 + 崩溃</option><option value="warn">警告</option><option value="info">普通 / 退出</option><option value="crash">崩溃</option></select>
+        <select id="logLines" class="field" aria-label="条数"><option value="100">最近 100 条</option><option value="300" selected>最近 300 条</option><option value="800">最近 800 条</option><option value="2000">最近 2000 条</option></select>
+        <select id="logOrder" class="field" aria-label="顺序"><option value="asc">时间正序</option><option value="desc">最新在前</option></select>
+        <input id="logQ" class="field" type="search" placeholder="搜索关键词（路径 / 错误 / 用户 ID）">
+        <label class="logAuto"><input type="checkbox" id="logAuto" checked> 5 秒自动刷新</label>
+        <button type="button" id="logRefresh" class="dark small">刷新</button>
+        <button type="button" id="logExport" class="outline small">导出当前</button>
+      </div>
+      <div id="logList" class="logList" tabindex="0"></div>
+      <div class="logFoot"><span>点击任意一行可展开/收起该条完整信息；「导出当前」下载当前筛选结果。</span><span id="logFileInfo"></span></div>`;
+    document.body.appendChild(d);
+    d.addEventListener("close", () => { clearInterval(logState.timer); logState.timer = null; });
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    wb$("logClose").addEventListener("click", () => d.close());
+    wb$("logRefresh").addEventListener("click", () => loadLogs());
+    wb$("logExport").addEventListener("click", exportLogs);
+    wb$("logSource").addEventListener("change", (e) => { logState.source = e.target.value; loadLogs(); });
+    wb$("logLevel").addEventListener("change", (e) => { logState.level = e.target.value; loadLogs(); });
+    wb$("logLines").addEventListener("change", (e) => { logState.lines = e.target.value; loadLogs(); });
+    wb$("logOrder").addEventListener("change", (e) => { logState.order = e.target.value; loadLogs(); });
+    wb$("logAuto").addEventListener("change", (e) => { logState.auto = e.target.checked; scheduleLogs(); });
+    let logQTimer = null;
+    wb$("logQ").addEventListener("input", (e) => { logState.q = e.target.value; clearTimeout(logQTimer); logQTimer = setTimeout(loadLogs, 300); });
+    wb$("logList").addEventListener("click", (e) => {
+      const row = e.target.closest(".logRow");
+      if (row) row.classList.toggle("open");
+    });
+  }
+  function scheduleLogs() {
+    clearInterval(logState.timer); logState.timer = null;
+    if (logState.auto && wb$("wbLogs")?.open) logState.timer = setInterval(() => { if (wb$("wbLogs")?.open) loadLogs(true); }, 5000);
+  }
+  function logLineHtml(e) {
+    const lv = e.level || "log";
+    const body = e.method
+      ? `<span class="logMethod">${esc(e.method)}</span> <span class="logPath">${esc(e.path || "")}</span> <span class="logStatus ${logStatusClass(Number(e.status) || 0)}">${esc(String(e.status))}</span> <span class="logMs">${esc(String(e.ms))}ms</span>`
+      : `<span class="logMsg">${esc(e.msg || "")}</span>`;
+    const details = [];
+    if (e.method) details.push(`原始记录：${e.msg}`);
+    if (e.detail && e.detail.length) details.push(...e.detail);
+    return `<div class="logRow lv-${esc(lv)}${details.length ? " hasDetail" : ""}">
+      <span class="logTime">${esc(e.time || "—")}</span>
+      <span class="logLv">${esc(LOG_LEVEL_LABEL[lv] || lv)}</span>
+      <span class="logMain">${body}</span>
+      ${details.length ? `<pre class="logDetail">${esc(details.join("\n"))}</pre>` : ""}
+    </div>`;
+  }
+  function renderLogs() {
+    const d = logState.data; if (!d) return;
+    const list = wb$("logList"); if (!list) return;
+    const sumEl = wb$("logSummary");
+    if (sumEl) sumEl.textContent = `共 ${fmtNum(d.total)} 条 · 匹配 ${fmtNum(d.matched)} 条 · 当前显示 ${fmtNum(d.returned)} 条 · 文件 ${fmtBytes(d.size)}${d.mtime ? " · 更新于 " + fmtTime(d.mtime) : ""}`;
+    const fi = wb$("logFileInfo"); if (fi) fi.textContent = d.exists ? `来源：${d.label}` : "日志文件为空或不存在";
+    if (!d.lines.length) { list.innerHTML = `<div class="logEmpty">${d.exists ? "没有匹配的日志行。" : "日志文件为空或不存在。"}</div>`; return; }
+    const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
+    list.innerHTML = d.lines.map(logLineHtml).join("");
+    if (d.order !== "desc" && nearBottom) list.scrollTop = list.scrollHeight;
+  }
+  async function loadLogs(auto = false) {
+    if (!wb$("wbLogs")?.open) return;
+    try {
+      const qs = new URLSearchParams({ source: logState.source, level: logState.level, lines: logState.lines, order: logState.order });
+      if (logState.q.trim()) qs.set("q", logState.q.trim());
+      const r = await wbApi("/api/admin/logs?" + qs.toString());
+      logState.data = r;
+      renderLogs();
+    } catch (e) {
+      const list = wb$("logList");
+      if (list) list.innerHTML = `<div class="logEmpty">${esc(e.status === 403 ? "只有管理员可以查看运行日志（当前账号不是管理员）" : (e.message || "读取日志失败"))}</div>`;
+      const sumEl = wb$("logSummary"); if (sumEl) sumEl.textContent = e.status === 403 ? "无权限" : "读取失败";
+      if (!auto) { clearInterval(logState.timer); logState.timer = null; }
+    }
+  }
+  function exportLogs() {
+    const d = logState.data; if (!d || !d.lines) return toast("还没有日志可导出");
+    const txt = d.lines.map((e) => (e.time ? `${e.time} [${e.level}] ` : "") + e.msg + (e.detail && e.detail.length ? "\n" + e.detail.join("\n") : "")).join("\n");
+    save(new Blob([txt + "\n"], { type: "text/plain;charset=utf-8" }), `孢子AI-${d.source}-日志.txt`);
+  }
+  function openLogs() {
+    if (!user || user.role !== "admin") return toast("只有管理员可以查看运行日志", "err");
+    ensureLogDialog();
+    const d = wb$("wbLogs");
+    if (wb$("logSource")) wb$("logSource").value = logState.source;
+    if (wb$("logLevel")) wb$("logLevel").value = logState.level;
+    if (wb$("logLines")) wb$("logLines").value = logState.lines;
+    if (wb$("logOrder")) wb$("logOrder").value = logState.order;
+    if (wb$("logQ")) wb$("logQ").value = logState.q;
+    if (wb$("logAuto")) wb$("logAuto").checked = logState.auto;
+    clearInterval(logState.timer); logState.timer = null;
+    wb$("wbAcct")?.close();
+    if (!d.open) d.showModal();
+    loadLogs();
+    scheduleLogs();
+  }
+  const logStyle = document.createElement("style");
+  logStyle.textContent = `
+  #wbLogs{width:min(95vw,1180px);max-width:none;height:min(92vh,900px);max-height:92vh;padding:0;display:none;flex-direction:column;border-radius:16px;background:#f8f8f5;color:#1b2520;border:1px solid #d5dcd6;overflow:hidden;box-shadow:0 30px 80px #0a1b1555}
+  #wbLogs[open]{display:flex}
+  #wbLogs .logHead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid #e0e5df;background:#fff;flex-shrink:0}
+  #wbLogs .logHead b{font-size:16px}
+  #wbLogs .logSummary{margin-left:14px;font-size:12px;color:#5b655f}
+  #wbLogs .logBar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:10px 14px;border-bottom:1px solid #e0e5df;background:#f1f3ee;flex-shrink:0}
+  #wbLogs .logBar .field{margin:0;width:auto;min-width:92px;padding:7px 9px;font-size:13px;border:1px solid #cfd8d1;border-radius:8px;background:#fff}
+  #wbLogs #logQ{flex:1;min-width:170px}
+  #wbLogs .logAuto{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#3f4a44;margin:0;white-space:nowrap}
+  #wbLogs .logAuto input{width:auto;margin:0}
+  #wbLogs .logList{flex:1;min-height:0;overflow:auto;background:#0c1513;color:#d8e6de;font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,"Cascadia Code",monospace;padding:6px 0;outline:none}
+  #wbLogs .logRow{display:grid;grid-template-columns:148px 54px minmax(0,1fr);gap:8px;padding:4px 14px;border-bottom:1px solid #16231f;align-items:start}
+  #wbLogs .logRow.hasDetail{cursor:pointer}
+  #wbLogs .logRow:hover{background:#10211d}
+  #wbLogs .logTime{color:#7f9a90;white-space:nowrap;font-size:12px}
+  #wbLogs .logLv{color:#9fb7ad;font-size:11px;text-align:center;border-radius:5px;padding:0 4px;background:#1a2c27;white-space:nowrap}
+  #wbLogs .logRow.lv-error{background:#2a1212aa}
+  #wbLogs .logRow.lv-error .logLv,#wbLogs .logRow.lv-crash .logLv{background:#5a1d1d;color:#ffb4b4}
+  #wbLogs .logRow.lv-warn .logLv{background:#4d3b13;color:#ffd58a}
+  #wbLogs .logRow.lv-crash{background:#361010cc}
+  #wbLogs .logMain{overflow-wrap:anywhere;white-space:pre-wrap}
+  #wbLogs .logMethod{color:#8ee8b5;font-weight:700}
+  #wbLogs .logPath{color:#d8e6de}
+  #wbLogs .logStatus{padding:0 5px;border-radius:4px;font-weight:700}
+  #wbLogs .logStatus.s2{background:#143a2c;color:#8ef0bd}
+  #wbLogs .logStatus.s3{background:#143543;color:#8bd7f5}
+  #wbLogs .logStatus.s4{background:#4a3812;color:#ffd27d}
+  #wbLogs .logStatus.s5{background:#54191b;color:#ffadad}
+  #wbLogs .logMs{color:#89a69b}
+  #wbLogs .logDetail{display:none;grid-column:2/-1;margin:4px 0 4px;padding:8px 10px;border-left:2px solid #31594b;background:#0a1311;color:#b8c9c0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  #wbLogs .logRow.open .logDetail{display:block}
+  #wbLogs .logEmpty{padding:30px;text-align:center;color:#8aa298}
+  #wbLogs .logFoot{display:flex;justify-content:space-between;gap:12px;padding:8px 16px;border-top:1px solid #e0e5df;background:#fff;font-size:12px;color:#5b655f;flex-shrink:0}
+  @media(max-width:720px){#wbLogs{width:98vw;height:94vh}#wbLogs .logRow{grid-template-columns:1fr;gap:2px;padding:6px 10px}#wbLogs .logDetail{grid-column:1;-1}#wbLogs .logHead,#wbLogs .logBar{padding:9px 10px}#wbLogs .logSummary{display:block;margin:4px 0 0}#wbLogs .logFoot{flex-direction:column;gap:3px}}
+  `;
+  document.head.appendChild(logStyle);
+
+  /* ---------------------------------------------------------------- 启动 */
+  function initDom() {
+    if (!wb$("wbPick")) {
+      const inp = document.createElement("input");
+      inp.id = "wbPick"; inp.type = "file"; inp.accept = "image/png,image/jpeg,image/webp"; inp.hidden = true;
+      document.body.appendChild(inp);
+    }
+  }
+  const wbStyle = document.createElement("style");
+  wbStyle.textContent = `.logo .wb-mark{width:36px;height:auto;border-radius:0;display:block}.wb-user{font-size:12px;color:var(--sub)}.linkBtn{border:0;background:transparent;padding:0;color:#186753;font-weight:600;cursor:pointer;text-decoration:underline}`;
+  document.head.appendChild(wbStyle);
+  document.addEventListener("cancel",e=>{if(e.target.id==="wbAuth")resume=null},true);
+  brief='';
+  initDom();
+  go(typeof page === "string" ? page : "home");
+  wbRefresh().catch(() => {});
+})();

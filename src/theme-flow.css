@@ -777,3 +777,62 @@ textarea.ra-inp { resize: vertical; min-height: 76px; line-height: 1.55; font-fa
   .mk-filters { position: static; }
   .wk-task { display: none; }
 }
+
+/* =========================================================================
+   极简流水线（默认）+ 高级模式折叠
+   ========================================================================= */
+/* 高级工坊入口默认收起；开高级模式才显示。只隐藏按钮，不隐藏视图 DOM，程序化跳转照常。 */
+body:not(.advanced-mode) #advancedSteps { display: none !important; }
+
+/* 新手引导：右侧常驻入口 + 步骤排版 */
+.guide-tab {
+  position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 40;
+  writing-mode: vertical-rl; letter-spacing: 3px; padding: 16px 9px;
+  font-size: 12px; font-weight: 700; color: #f4f4f5; cursor: pointer;
+  background: rgba(20, 20, 24, 0.94); border: 1px solid var(--border-hi); border-right: none;
+  border-radius: 10px 0 0 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+.guide-tab:hover { background: rgba(44, 44, 52, 0.98); }
+.guide-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 9px; }
+.guide-steps li { font-size: 13px; line-height: 1.6; color: #d4d4d8; }
+.guide-steps li b { color: #f4f4f5; }
+
+.pl-wrap { max-width: 860px; margin: 0 auto; padding: 40px 20px 80px; }
+.pl-hero { margin-bottom: 26px; }
+.pl-hero h1 { font-size: 30px; font-weight: 760; letter-spacing: -.02em; margin: 0 0 8px; }
+.pl-hero p { font-size: 13px; color: var(--txt-sub); margin: 0; line-height: 1.7; }
+.pl-hint { font-size: 11.5px; color: var(--txt-dim); }
+.pl-input-card { margin-bottom: 18px; }
+.pl-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0; }
+.pl-opts .field { margin: 0; }
+.pl-input-card .ta { min-height: 96px; font-size: 13px; line-height: 1.6; }
+
+.pl-steps { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.pl-step { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--txt-dim); }
+.pl-step .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-hi); flex: none; }
+.pl-step.is-run .dot { background: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+.pl-step.is-ok .dot { background: var(--pine-hi); }
+.pl-step.is-err .dot { background: var(--crimson-hi); }
+.pl-step.is-run { color: var(--txt-main); }
+.pl-step .pl-note { color: var(--txt-dim); font-size: 11.5px; }
+
+.pl-result { display: flex; gap: 18px; align-items: flex-start; margin-top: 14px; }
+.pl-thumb { width: 150px; height: 266px; border-radius: var(--r-md); overflow: hidden; background: var(--bg-input); border: 1px solid var(--border); flex: none; }
+.pl-thumb video, .pl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pl-result-info { flex: 1; min-width: 0; }
+.pl-done-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; line-height: 1.5; }
+
+.pl-rsi-card { margin-top: 18px; border-color: var(--border-hi); }
+.pl-rsi-body { font-size: 12.5px; color: var(--txt-sub); line-height: 1.7; }
+.pl-rsi-body .gap-item { padding: 7px 0; border-bottom: 1px solid var(--border); }
+.pl-rsi-body .gap-item:last-child { border-bottom: 0; }
+.pl-rsi-body .gap-tag { color: var(--pine-hi); font-weight: 650; }
+.pl-rsi-refs { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.pl-rsi-refs .flex-row { margin-top: 8px; }
+.pl-rsi-refs input[type=file] { font-size: 12px; }
+
+@media (max-width: 720px) {
+  .pl-opts { grid-template-columns: 1fr; }
+  .pl-result { flex-direction: column; }
+  .pl-thumb { width: 120px; height: 213px; }
+}

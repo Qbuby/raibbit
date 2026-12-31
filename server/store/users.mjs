@@ -8,6 +8,7 @@ import { join } from "node:path";
 export const MEMBER_FEE = 100;        // 一次性入盟费
 export const SIGNUP_CREDITS = 120;    // 注册赠送的启动积分（够入盟 + 少量试错）
 export const DEFAULT_REWARD = 60;     // 交付被采纳的默认奖励
+export const STUDIO_ENTRY_FEE = 20;  // 免认领进入视频工坊的按次入场费（有认领中的任务 / 管理员免费）
 
 /**
  * 内测期免费充值：用户可以自助领积分，不走支付。

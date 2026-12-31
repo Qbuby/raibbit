@@ -4873,6 +4873,49 @@
           drawMediaCover(targetCtx, src, 0, 0, W, H, zoom);
         }
         targetCtx.restore();
+
+        // 在 AI 底图上精确叠加三行标题（中文渲染交给 canvas，不赌生图模型）。
+        // 第一行悬念=银白、第二行核心事件=金色、第三行设问=银白（关键词可用金色）。
+        try {
+          var lines = [state.headline1, state.headline2, state.headline3]
+            .map(function (s) { return stripAllMarkup(String(s || "")).trim(); })
+            .filter(Boolean);
+          if (lines.length) {
+            var fs = 82, maxW = W - 150;
+            targetCtx.save();
+            targetCtx.textAlign = "center";
+            targetCtx.textBaseline = "middle";
+            var step = Math.round(fs * 1.42);
+            var cy = Math.round(H * 0.50 - ((lines.length - 1) * step) / 2);
+            lines.forEach(function (ln, i) {
+              // 按宽度缩放字号，保证每行都能放下
+              var size = fs;
+              targetCtx.font = "900 " + size + "px " + FONT_SERIF;
+              while (targetCtx.measureText(ln).width > maxW && size > 44) {
+                size -= 2; targetCtx.font = "900 " + size + "px " + FONT_SERIF;
+              }
+              // 深色描边+阴影保证在任意底图上都清晰
+              targetCtx.save();
+              targetCtx.shadowColor = "rgba(0,0,0,0.85)"; targetCtx.shadowBlur = 18;
+              targetCtx.lineWidth = 10; targetCtx.strokeStyle = "rgba(4,10,24,0.9)";
+              targetCtx.strokeText(ln, W * 0.5, cy);
+              targetCtx.restore();
+              targetCtx.fillStyle = (i === 1) ? PAL.gold : "#F5F7FF";
+              targetCtx.fillText(ln, W * 0.5, cy);
+              cy += step;
+            });
+            targetCtx.restore();
+          }
+          // 右下角品牌 logo：用上传的 logo 图片（内嵌 base64）等比叠加，绝不重新绘制
+          var logoEl = document.getElementById("raibbitLogoImg");
+          if (logoEl && logoEl.complete && logoEl.naturalWidth) {
+            targetCtx.save();
+            targetCtx.globalAlpha = 0.96;
+            var lw = 200, lh = Math.round(lw * logoEl.naturalHeight / logoEl.naturalWidth);
+            targetCtx.drawImage(logoEl, W - lw - 60, H - lh - 200, lw, lh);
+            targetCtx.restore();
+          }
+        } catch (e) { /* 标题叠加失败不影响底图本身 */ }
       }
 
       /* 生成一个同风格宣纸封面（封面自带标题） */
@@ -5502,10 +5545,11 @@
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `AI生命科学分享_寿命改写与DNA先天剧本.${chosen.ext}`;
+            a.download = `孢子AI_视频.${chosen.ext}`;
             document.body.appendChild(a);
             a.click();
             a.remove();
+            window.RaibbitAuth?.onVideoExported?.();
             setTimeout(() => URL.revokeObjectURL(url), 6000);
             showToast(`导出完成！${chosen.ext.toUpperCase()} (${chosen.label}) · 1080×1920 @${fps}fps · ${sizeMB} MB`, "ok");
           };
@@ -5569,7 +5613,7 @@
         if (state.isRecording) return;
         renderFrame(state.currentTime);
         try {
-          downloadDataUrl(canvas.toDataURL("image/png"), "AI生命科学分享_寿命改写与DNA剧本_当前页_1080x1920.png");
+          downloadDataUrl(canvas.toDataURL("image/png"), "孢子AI_当前页_1080x1920.png");
           showToast("已导出当前页 1080×1920 无辅助线高清 PNG！", "ok");
         } catch (err) {
           showToast("PNG 导出失败：" + err.message, "err");
@@ -5585,7 +5629,7 @@
             try {
               const steadyT = rg.start + Math.min(rg.dur - 0.5, Math.max(2.6, rg.dur * 0.65));
               renderSceneTo(exportCtx, steadyT, tm, coverMainCtx);
-              downloadDataUrl(exportCanvas.toDataURL("image/png"), `AI生命科学分享_寿命改写与DNA剧本_P${idx + 1}_1080x1920.png`);
+              downloadDataUrl(exportCanvas.toDataURL("image/png"), `孢子AI_P${idx + 1}_1080x1920.png`);
             } catch (err) {
               console.error("Batch PNG err:", err);
             }
@@ -5635,7 +5679,7 @@
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `AI生命科学分享_寿命改写与DNA剧本_${Math.round(tm.total)}s.srt`;
+        a.download = `孢子AI_字幕_${Math.round(tm.total)}s.srt`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 3000);
         showToast("已导出同步 .srt 字幕文件！", "ok");
@@ -5720,7 +5764,7 @@
           const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
-          a.href = url; a.download = "AI生命科学分享_寿命改写与DNA剧本工程.json";
+          a.href = url; a.download = "孢子AI_工程.json";
           document.body.appendChild(a); a.click(); a.remove();
           setTimeout(() => URL.revokeObjectURL(url), 3000);
           showToast("已保存工程 JSON 配置文件！", "ok");
@@ -6968,8 +7012,8 @@
       $("btnTabBatchPng").addEventListener("click", exportBatchPng);
       $("btnTopSrt").addEventListener("click", exportSrt);
       $("btnTabSrt").addEventListener("click", exportSrt);
-      $("btnTopExportVideo").addEventListener("click", () => startExportVideo());
-      $("btnTabExportVideo").addEventListener("click", () => startExportVideo());
+      $("btnTopExportVideo").addEventListener("click", () => (window.__raibbitGuardExport ? window.__raibbitGuardExport(() => startExportVideo()) : startExportVideo()));
+      $("btnTabExportVideo").addEventListener("click", () => (window.__raibbitGuardExport ? window.__raibbitGuardExport(() => startExportVideo()) : startExportVideo()));
       $("btnCancelRec").addEventListener("click", cancelRecord);
       $("btnTopCancelRec").addEventListener("click", cancelRecord);
 
@@ -7013,7 +7057,8 @@
         closeMp4FallbackModal();
         state.exportFormat = "webm";
         updateExportUI();
-        startExportVideo("webm");
+        const go = () => startExportVideo("webm");
+        if (window.__raibbitGuardExport) window.__raibbitGuardExport(go); else go();
       });
 
       const togglePlay = () => { if (!state.isRecording) (state.isPlaying ? pausePlay() : startPlay(false)); };

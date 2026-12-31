@@ -1,0 +1,28 @@
+// ---- test-r4b：问题 3（分数整体保留、对照页气泡缩放贴底、数据卡按卡片数量算宽度）；上面 88 行是 test-r3.mjs 的 vm 装载段 ----
+const fs5 = await import("node:fs");
+const E_OUT = [];
+let ePass = 0;
+let eFail = 0;
+const eCheck = (name, ok, detail) => { if (ok) ePass++; else eFail++; E_OUT.push((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  -> " + detail)); };
+const val = (cards) => String(cards || "").split("\n")[0].split("|")[1];
+const NI = { body: "", sentences: [] };
+const fc = (s) => A.fixCards(s, NI);
+eCheck("分数整体当数值：约2/3 → 2/3", val(fc("停药1年后|约2/3|减重反弹")) === "2/3", J(fc("停药1年后|约2/3|减重反弹")));
+eCheck("分数整体当数值：回升约2/3 → 2/3", val(fc("体重变化|回升约2/3|停药一年后")) === "2/3", J(fc("体重变化|回升约2/3|停药一年后")));
+eCheck("全角斜杠也认：约1／4 → 1/4", val(fc("占比|约1／4|受试者")) === "1/4", J(fc("占比|约1／4|受试者")));
+eCheck("普通数值不受影响：14.9%", val(fc("平均减重|14.9%|用药组")) === "14.9%", J(fc("平均减重|14.9%|用药组")));
+eCheck("小数不当分数：0.70", /^0\.70?$/.test(val(fc("AUC|0.70|接近传统评分"))), J(fc("AUC|0.70|接近传统评分")));
+const EXP = fs5.readFileSync(new URL("../server/anim/compositions/illu-experiment.tsx", import.meta.url), "utf8");
+const DAT = fs5.readFileSync(new URL("../server/anim/compositions/illu-data.tsx", import.meta.url), "utf8");
+const KIT = fs5.readFileSync(new URL("../server/anim/kit.mjs", import.meta.url), "utf8");
+eCheck("对照页气泡贴底，不再从顶部挂", /bottom: Math\.round\(16 \* u\)/.test(EXP) && !/top: y/.test(EXP) && !/y=\{px\(30\)\}/.test(EXP), "");
+eCheck("对照页气泡的字号、内边距、最大宽度跟画布缩放", /fontSize: Math\.round\(t\.size \* u\)/.test(EXP) && /maxWidth: Math\.round\(\(fitW \+ 38\) \* u\)/.test(EXP), "");
+eCheck("对照页气泡文字按面板实际宽度排（右栏不顶出面板）", /const fitW = Math\.max\(160, Math\.min\(288, Math\.floor\(panelW - 4 - x0 - 50\)\)\)/.test(EXP) && /<Bubble x0=\{150\}/.test(EXP) && /<Bubble x0=\{180\}/.test(EXP), "");
+eCheck("烧杯和人物图标跟画布缩放", /width=\{Math\.round\(120 \* kitU\(\)\)\}/.test(EXP) && /width=\{Math\.round\(150 \* kitU\(\)\)\}/.test(EXP), "");
+const padX = Number((KIT.match(/KIT_PAD_X\s*=\s*(\d+)/) || [])[1] || 60);
+const fitW = (n) => Math.max(200, Math.min(560, Math.floor((1080 - 2 * padX - 20 * (n - 1)) / n) - 50));
+eCheck("数据卡按卡片数量算宽度：3 张时 ≤ 260、1 张时 ≥ 500", fitW(3) <= 260 && fitW(1) >= 500, "padX=" + padX + " fitW=" + [1, 2, 3].map(fitW).join("/"));
+eCheck("数据卡的数值和说明都按 fitW 排", /kitFit\(value, fitW, 1, 92, 56\)/.test(DAT) && /kitFit\(desc, fitW, 2, 44, 40\)/.test(DAT) && /fitW=\{cardFitW\(cards\.length\)\}/.test(DAT), "");
+E_OUT.push("      padX=" + padX + " fitW(1/2/3)=" + [1, 2, 3].map(fitW).join("/"));
+fs5.writeFileSync(new URL("./patch-r4b.test.txt", import.meta.url), E_OUT.join("\n") + "\n", "utf8");
+console.log("R4B PASS " + ePass + " FAIL " + eFail);

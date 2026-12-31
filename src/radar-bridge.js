@@ -6,7 +6,8 @@
         getState: () => state,
         getItems: () => state.items,
         getLlm: () => ({ baseUrl: state.llm.baseUrl, model: state.llm.model, apiKey: state.llm.apiKey }),
-        hasLlm: () => Boolean(state.llm.baseUrl && state.llm.apiKey),
+        // 服务端代理已配置时（key 只在服务器环境变量、前端为空），也算已就绪。
+        hasLlm: () => Boolean((state.llm.baseUrl && state.llm.apiKey) || window.__AI_CONFIGURED),
         /** 复用雷达的真·SSE 流式引擎 */
         streamChat: (messages, opts) => requestChatCompletionStream(state.llm, messages, opts),
         toast: showToast,

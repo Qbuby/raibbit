@@ -4,6 +4,10 @@ server/data/
 # 构建产物
 dist/
 
+# 生成的成片与导出物（不入库）
+output/
+*.mp4
+
 # 依赖
 node_modules/
 
@@ -34,3 +38,17 @@ Thumbs.db
 
 # 早期 raea 试验产物（运行时与当前 server/anim 流程都不引用，含旧工作区绝对路径）
 server/raea/
+
+# 本地打包/测试产物（不入库）
+project.md
+tools/fixtures/
+tools/*.summary.txt
+tools/*.qa.txt
+tools/*.test.txt
+tools/*.report.md
+tools/.loc.md5
+tools/.rem.md5
+
+# 本地环境变量
+.env
+.env.*

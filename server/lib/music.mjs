@@ -13,7 +13,7 @@ const SERVER = join(HERE, "..");
 const API = "https://commons.wikimedia.org/w/api.php";
 const UA = "Mozilla/5.0 (compatible; RaibbitAIPipeline/1.0; local single-user app)";
 
-function findFfmpeg() {
+export function findFfmpeg() {
   // 优先环境变量，其次用户主目录下的 .raea，最后 PATH
   const home = process.env.USERPROFILE || process.env.HOME || "";
   const candidates = [

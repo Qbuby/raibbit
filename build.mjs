@@ -11,6 +11,14 @@ const RADAR_FILE = join(HERE, "vendor", "radar-prototype.html");
 const STUDIO_FILE = join(HERE, "vendor", "studio-prototype.html");
 const OUT = join(HERE, "dist", "ai-pipeline.html");
 
+// 默认模型：工坊所有模型默认走 xAI Grok。
+// API key 不从源码读——线上走服务端代理（/api/ai，key 只在服务器环境变量 RAIBBIT_AI_KEY）。
+// 本机开发如需浏览器直连兜底，构建时设 RAIBBIT_BUILD_AI_KEY 环境变量即可（不会写进源码）。
+const DEFAULT_LLM_BASE = "https://api.x.ai/v1";
+const DEFAULT_LLM_MODEL = "grok-4.20-0309-non-reasoning";
+const DEFAULT_IMG_MODEL = "grok-imagine-image-2.0";
+const DEFAULT_LLM_KEY = process.env.RAIBBIT_BUILD_AI_KEY || "";
+
 const radar = readFileSync(RADAR_FILE, "utf8");
 const studio = readFileSync(STUDIO_FILE, "utf8");
 const shellCss = readFileSync(join(SRC, "shell.css"), "utf8");
@@ -32,8 +40,15 @@ const musicPanelHtml = readFileSync(join(SRC, "music-panel.html"), "utf8");
 const studioMusicPatch = readFileSync(join(SRC, "studio-music-patch.js"), "utf8");
 const studioCoverPatch = readFileSync(join(SRC, "studio-cover-patch.js"), "utf8");
 const coverPanelHtml = readFileSync(join(SRC, "cover-panel.html"), "utf8");
-const LOGO = `data:image/png;base64,${readFileSync(join(SRC, "logo.png")).toString("base64")}`;
-const shellHtmlWithLogo = shellHtml.split("{{LOGO}}").join(LOGO);
+const aiProxyHook = readFileSync(join(SRC, "ai-proxy-hook.js"), "utf8");
+const rsiBridge = readFileSync(join(SRC, "rsi-bridge.js"), "utf8");
+const LOGO = `data:image/png;base64,${readFileSync(join(SRC, "bitboth-logo.png")).toString("base64")}`;
+const LOGO_DARK = `data:image/png;base64,${readFileSync(join(SRC, "bitboth-logo-dark.png")).toString("base64")}`;
+const MARK = `data:image/png;base64,${readFileSync(join(SRC, "bitboth-mark.png")).toString("base64")}`;
+const MARK_DARK = `data:image/png;base64,${readFileSync(join(SRC, "bitboth-mark-dark.png")).toString("base64")}`;
+const FAVICON = `data:image/png;base64,${readFileSync(join(SRC, "bitboth-favicon.png")).toString("base64")}`;
+const PAY_QR = `data:image/png;base64,${readFileSync(join(SRC, "pay-qr.png")).toString("base64")}`;
+const shellHtmlWithLogo = shellHtml.split("{{LOGO}}").join(LOGO).split("{{PAY_QR}}").join(PAY_QR);
 
 /** 必须命中的替换：找不到就报错，绝不静默产出坏文件 */
 function must(src, find, replace, label) {
@@ -339,6 +354,23 @@ radarScript = radarScript.replace(/(\.innerHTML = \s*`)([^\n`]*)(`)/g, (m, lead,
   EMOJI_TEST.test(body) ? lead + body.replace(EMOJI_RE, "").replace(/^\s+/, "") + end : m);
 radarScript = repAll(radarScript, ">✅ ${escapeHtml(name)} (", ">${escapeHtml(name)} (", "radar 信源状态徽标");
 radarScript = repAll(radarScript, ">⚠️ ${escapeHtml(name)} 受限<", ">${escapeHtml(name)} 受限<", "radar 信源受限徽标");
+
+// 默认模型：雷达 / 文案工坊共用的 state.llm 默认走 xAI Grok（含 key）。
+// localStorage 有用户自己保存过的配置时仍以用户配置为准（safeGet 读到非空即用用户的）。
+radarScript = must(radarScript,
+  '          baseUrl: safeGet("radar_llm_base", ""),',
+  `          baseUrl: safeGet("radar_llm_base", "${DEFAULT_LLM_BASE}"),`,
+  "radar llm base default");
+radarScript = must(radarScript,
+  '          model: safeGet("radar_llm_model", "deepseek-chat"),',
+  `          model: safeGet("radar_llm_model", "${DEFAULT_LLM_MODEL}"),`,
+  "radar llm model default");
+radarScript = must(radarScript,
+  '          apiKey: safeGet("radar_llm_key", "")',
+  `          apiKey: safeGet("radar_llm_key", "${DEFAULT_LLM_KEY}")`,
+  "radar llm key default");
+// 保存时留空的兜底也改成 grok，避免用户清空模型名后回落到 deepseek
+radarScript = repAll(radarScript, '($("inpLlmModel").value || "deepseek-chat")', `($("inpLlmModel").value || "${DEFAULT_LLM_MODEL}")`, "radar llm save fallback");
 // S 级角标：金色渐变 → 白色胶囊（主题里 gold 已是白色，渐变里的 amber 还是黄的）
 radarScript = repAll(radarScript, "bg-gradient-to-r from-amber-300 to-gold text-obsidian", "bg-gold text-obsidian", "radar S 级角标");
 radarScript = repAll(radarScript, "bg-obsidian/95 border border-gold/35 flex flex-col gap-1.5", "bg-obsidian/95 border border-line flex flex-col gap-1.5", "radar 拆解块描边");
@@ -364,11 +396,11 @@ const studioBodyReview = must(
       "review pane"
     ),
     '<div class="brand-emblem">命</div>',
-    `<img class="brand-emblem" src="${LOGO}" alt="Raibbit AI" />`,
+    `<img class="brand-emblem" src="${MARK}" alt="孢子AI" />`,
     "studio brand emblem"
   ),
   '<span class="brand-title">AI生命科学分享 · 顶刊母版视频工坊 — 寿命改写与DNA先天剧本专题</span>',
-  '<span class="brand-title">Raibbit AI 爆款流水线</span>',
+  '<span class="brand-title">孢子AI</span>',
   "studio brand title"
 );
 // 「代码动画」折叠条：放在「编辑当前幕」的上传区之后、主题视觉切换之前
@@ -582,6 +614,23 @@ studioScript = must(
 // 让外部面板能触到引擎与配乐状态（挂到 StudioBridge 上）
 // 导出规格默认对齐参考片：1080×1920 / 60fps / 12Mbps（用户仍可在面板改，不自动导出）
 studioScript = must(studioScript, "        exportFps: 30,", "        exportFps: 60,", "export fps default");
+
+// 默认模型：工坊 AI 面板的文本模型与生图模型默认走 xAI Grok（含 key）。
+// remember=false 时不落盘，所以每次打开都是 grok 默认；用户主动保存过则以其配置为准。
+studioScript = must(studioScript,
+  `        textBase: "", textKey: "", textModel: "",`,
+  `        textBase: "${DEFAULT_LLM_BASE}", textKey: "${DEFAULT_LLM_KEY}", textModel: "${DEFAULT_LLM_MODEL}",`,
+  "agent text cfg default");
+studioScript = must(studioScript,
+  `        imgBase: "", imgKey: "", imgModel: "gpt-image-1",`,
+  `        imgBase: "${DEFAULT_LLM_BASE}", imgKey: "${DEFAULT_LLM_KEY}", imgModel: "${DEFAULT_IMG_MODEL}",`,
+  "agent img cfg default");
+// 代理模式下前端 imgKey 为空（key 只在服务器环境变量），放行生图的 key 守卫；拦截器会把请求改道 /api/ai/image。
+studioScript = repAll(studioScript,
+  "!agentCfg.imgBase || !agentCfg.imgKey || !agentCfg.imgModel",
+  "(!agentCfg.imgBase || !agentCfg.imgModel) || (!agentCfg.imgKey && !window.__AI_CONFIGURED)",
+  "agent img key guard proxy");
+
 studioScript = insertBeforeLast(studioScript, "    })();", studioBridge, "studio bridge");
 
 /* ---------------------------------------------------------------- 外壳 HTML 拆分 */
@@ -599,8 +648,8 @@ const html = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Raibbit AI 爆款流水线</title>
-  <link rel="icon" type="image/png" href="${LOGO}" />
+  <title>孢子AI</title>
+  <link rel="icon" type="image/png" href="${FAVICON}" />
 ${radarHead}
   ${studioStyle}
   <style>
@@ -633,6 +682,9 @@ ${radarModals}
   </div>
 ${studioTail}
 ${shellModals}
+
+  <!-- ==================== 脚本 0：AI 代理（key 留服务端） ==================== -->
+  <script>${aiProxyHook}</script>
 
   <!-- ==================== 脚本 1：爆料雷达 ==================== -->
   <script>${radarScript}</script>
@@ -674,12 +726,30 @@ ${shellCoverJs}
   <script>
 ${shellAuthJs}
   </script>
+
+  <!-- ==================== 脚本 10：RSI 对标桥 ==================== -->
+  <script>
+${rsiBridge}
+  </script>
 </body>
 </html>
 `;
 
 mkdirSync(dirname(OUT), { recursive: true });
 writeFileSync(OUT, html, "utf8");
+
+// 新版工作台（原型界面 + 真实后端接入）：dist/workbench.html
+const wbTpl = readFileSync(join(SRC, "workbench.html"), "utf8");
+const wbApp = ["film.js","workbench-app.js"].map(f=>readFileSync(join(SRC,f),"utf8")).join("\n");
+let wbHtml = wbTpl.replace("<!--WB_APP-->", () => `<script>\n${wbApp}\n</script>`);
+wbHtml = wbHtml.split("{{LOGO_DARK}}").join(LOGO_DARK)
+  .split("{{LOGO}}").join(LOGO)
+  .split("{{MARK_DARK}}").join(MARK_DARK)
+  .split("{{MARK}}").join(MARK)
+  .split("{{FAVICON}}").join(FAVICON)
+  .split("{{PAY_QR}}").join(PAY_QR);
+writeFileSync(join(HERE, "dist", "workbench.html"), wbHtml, "utf8");
+console.log(`✅ 已生成 ${join(HERE, "dist", "workbench.html")}`);
 
 const kb = (Buffer.byteLength(html, "utf8") / 1024).toFixed(1);
 console.log(`✅ 已生成 ${OUT}`);

@@ -1,0 +1,31 @@
+// 第 4 轮补丁 a：test-r3.mjs 里依赖旧去重行为（往数据卡搬行、删空换模板、数据卡页优先留数字）的断言，改成保守去重的预期
+export default [
+  ["夹具 P2",
+    String.raw`check("P2 同时有 28.4万 和 0.70", p2.has("284000|") && p2.has("0.7|"), J([...p2]));`,
+    String.raw`check("P2 有 28.4万；0.70 只留在一页（第 4 轮：对照页优先）", p2.has("284000|") && plans.filter((p) => pageNums(p.props).has("0.7|")).length === 1, J([...p2]) + " 0.70@" + plans.map((p, i) => (pageNums(p.props).has("0.7|") ? "P" + (i + 1) : "")).join(""));`],
+  ["3b 标题",
+    String.raw`section("3b 去重：没有数据卡页含这个数字、但数据卡不足 3 张 → 造一行搬进去");`,
+    String.raw`section("3b 去重（第 4 轮·保守）：数字在两个对照页的面板里 → 留在第一个对照页，不再搬进别页数据卡");`],
+  ["3b 断言",
+    String.raw`check("数据卡页多了一行 0.70（标签取 AUC）", rowsB.length === 2 && rowsB.some((r) => /^AUC\|0\.70\|/.test(r)), J(rowsB));`,
+    String.raw`check("数据卡页不再多出搬进来的行（仍是 1 行）", rowsB.length === 1 && !rowsB.some((r) => /0\.70/.test(r)), J(rowsB));
+check("0.70 留在第一个对照页 P1 的左栏", /0\.70/.test(plansB[0].props.leftNote), J(plansB[0].props));`],
+  ["3c 标题",
+    String.raw`section("3c 去重：列表删空了 → 换成不带数字的模板");`,
+    String.raw`section("3c 去重（第 4 轮·保守）：删了会空、剥了没数值 → 原样保留，不换模板");`],
+  ["3c 不再要求唯一",
+    String.raw`assertUnique(plansC, "换模板");`,
+    String.raw`// 第 4 轮起这里允许留重复：删了会空、剥了没数值，保守地原样保留`],
+  ["3c 断言 1",
+    String.raw`check("P2 换成了不带数字的模板，title / note 沿用", plansC[1].tpl.id !== "illu-data" && plansC[1].props.title === "预测效果" && plansC[1].props.note === NBE, plansC[1].tpl.id + " " + J(plansC[1].props));`,
+    String.raw`check("P2 模板不换、那张卡原样保留", plansC[1].tpl.id === "illu-data" && plansC[1].props.cards === "AUC|0.70|预测心血管事件", plansC[1].tpl.id + " " + J(plansC[1].props));`],
+  ["3c 断言 2",
+    String.raw`check("换完的模板参数里没有数字", pageNums(plansC[1].props).size === 0, J(plansC[1].props));`,
+    String.raw`check("摘要里写了「保留」", String(infos[infos.length - 1]).includes("保留"), infos[infos.length - 1]);`],
+  ["全链路 P2",
+    String.raw`check("全链路 P2 同时有 28.4万 和 0.70", p2r.has("284000|") && p2r.has("0.7|"), renders[1] && J(renders[1].props.cards));`,
+    String.raw`check("全链路：P2 有 28.4万，0.70 留在对照页 P1", p2r.has("284000|") && !!renders[0] && pageNums(renders[0].props).has("0.7|"), renders[1] && J(renders[1].props.cards));`],
+  ["残缺判断把数字也算内容",
+    String.raw`const units = (t.match(/[\u4e00-\u9fff]/g) || []).length + (t.match(/[A-Za-z]+/g) || []).length;`,
+    String.raw`const units = (t.match(/[\u4e00-\u9fff]/g) || []).length + (t.match(/[A-Za-z]+/g) || []).length + (t.match(/\d+(?:\.\d+)?/g) || []).length;   // 第 4 轮：数字也算内容，归属页原样保留的「AUC约0.70」不算残缺`]
+];

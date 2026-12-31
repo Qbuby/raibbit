@@ -56,7 +56,8 @@
     const sb = SB();
     if (!sb) return msg("工坊桥接未就绪", "err");
     const cfg = sb.coverCfg ? sb.coverCfg() : null;
-    if (!cfg || !cfg.base || !cfg.key || !cfg.model) {
+    // 服务端代理模式下前端 key 为空，key 只在服务器环境变量；拦截器会改道 /api/ai/image。
+    if (!cfg || !cfg.base || !cfg.model || (!cfg.key && !window.__AI_CONFIGURED)) {
       msg("请先在「AI」标签页 → 生图模型接入填写 Base URL / Key / 模型名", "warn");
       return;
     }

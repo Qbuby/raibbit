@@ -14,6 +14,8 @@
   const SB = () => window.StudioBridge;
   const LS_PROJECT = "raibbit_project_id";
   const LS_PROJECT_NAME = "raibbit_project_name";
+  // 当前作品根 ID（服务端 /api/video-access/reserve 颁发，用于首条免费/返修/付费判定）
+  let currentRootId = "";
 
   const TYPES = [
     { k: "master", name: "定稿底图", apply: "设为定稿底图" },
@@ -217,6 +219,7 @@
     if (!payload) { if (!silent) toast("生成工程数据失败", "err"); return null; }
     const name = ($("pjName").value || "").trim() || currentProjectName() || "未命名工程";
     payload.name = name;
+    if (currentRootId && !payload.rootId) payload.rootId = currentRootId;
     ui.busy = true;
     try {
       const id = currentProjectId();
@@ -322,13 +325,14 @@
         if (window.StudioBridge.state) window.StudioBridge.state().bgmStyle = "piano";
       }
       setCurrentProject(project.id, project.name);
+      currentRootId = project.rootId || project.id || "";
       $("pjName").value = project.name || "";
       if (!$("modalProjects").classList.contains("hidden")) renderProjects();
       if (!silent) toast("工程已载入", "ok");
       return true;
     } catch (e) {
       // 工程文件已经不在了（换了数据目录、被人删了）：记着的 id 作废，免得每次开页面都报一遍
-      if (/不存在/.test(String(e && e.message))) setCurrentProject("", "");
+      if (/不存在/.test(String(e && e.message))) { setCurrentProject("", ""); currentRootId = ""; }
       if (!silent) toast("载入工程失败：" + e.message, "err");
       return false;
     }
@@ -420,14 +424,20 @@
       if (act.dataset.pjact === "load") { closeProjects(); await loadProject(id, false); return; }
       if (act.dataset.pjact === "del") {
         try { await api(`/api/projects/${id}`, { method: "DELETE" }); } catch (err) { toast("删除失败：" + err.message, "err"); }
-        if (id === currentProjectId()) setCurrentProject("", "");
+        if (id === currentProjectId()) { setCurrentProject("", ""); currentRootId = ""; }
         renderProjects();
       }
     });
   }
 
   function boot() {
-    window.RaibbitAssets = { onStudioFile, openLibrary, openProjects, saveProject, loadProject };
+    window.RaibbitAssets = {
+      onStudioFile, openLibrary, openProjects, saveProject, loadProject,
+      currentProjectId, getRootId: () => currentRootId,
+      setRootId: (id) => { currentRootId = String(id || ""); },
+      /** 开新作品：只清当前工程指针，不删除服务端旧工程 */
+      newProject: () => { setCurrentProject("", ""); currentRootId = ""; try { $("pjName").value = ""; } catch (e) {} }
+    };
     bind();
     setCurrentProject(currentProjectId(), currentProjectName());
     // 上次开着的工程自动恢复，刷新不丢

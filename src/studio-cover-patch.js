@@ -37,7 +37,7 @@
       /** 参考图生成：返回 dataURL */
       async function cvGenerateWithRef(prompt, refDataUrl) {
         agentReadUI();
-        if (!agentCfg.imgBase || !agentCfg.imgKey || !agentCfg.imgModel) throw new Error("请先在「AI」标签页配置生图模型的 Base URL / Key / 模型名");
+        if (!agentCfg.imgBase || !agentCfg.imgModel || (!agentCfg.imgKey && !window.__AI_CONFIGURED)) throw new Error("请先在「AI」标签页配置生图模型的 Base URL / Key / 模型名");
         const p = String(prompt || "").trim();
         if (!p) throw new Error("请填写封面提示词");
         const isXai = agentIsXaiImage();

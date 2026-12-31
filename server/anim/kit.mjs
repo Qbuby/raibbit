@@ -134,7 +134,33 @@ function kitWrap(text, width, size) {
   if (line) out.push(line);
   return out.map((l) => l.trim());
 }
-/** 在 width 宽、最多 maxLines 行内放下一段字：字号从 max 往 min 退，仍放不下就截短加省略号 */
+/** 末行孤字：末行只剩 1 个字（标点不算），如「正常进食速 / 度」；两字及以上（「AUC 0.70 / 辅助」）不动 */
+function kitIsOrphan(lines) {
+  if (lines.length < 2) return false;
+  return [...lines[lines.length - 1]].filter((c) => /[A-Za-z0-9一-龥]/.test(c)).length === 1;
+}
+/** 末两行重新对半分：不切开拉丁串、不让标点开头（kitAtoms 已保证），找两行宽度最接近的切点 */
+function kitBalance(lines, width, size) {
+  if (lines.length < 2) return lines;
+  const prev = lines[lines.length - 2];
+  const last = lines[lines.length - 1];
+  const glue = /[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(last) ? " " : "";
+  const atoms = kitAtoms(prev + glue + last);
+  let best = null;
+  for (let i = 1; i < atoms.length; i++) {
+    const a = atoms.slice(0, i).join("").trim();
+    const b = atoms.slice(i).join("").trim();
+    if (!a || !b) continue;
+    const wa = kitWidth(a, size);
+    const wb = kitWidth(b, size);
+    if (wa > width || wb > width) continue;
+    const d = Math.abs(wa - wb);
+    if (!best || d < best.d) best = { a, b, d };
+  }
+  return best ? lines.slice(0, -2).concat([best.a, best.b]) : lines;
+}
+/** 在 width 宽、最多 maxLines 行内放下一段字：字号从 max 往 min 退，仍放不下就截短加省略号；
+ *  放得下但末行是孤字时，先试缩字号少一行，不行就把末两行对半分（避免「正常进食速 / 度」） */
 function kitFit(text, width, maxLines, max, min) {
   const t = kitStr(text, 300);
   let size = max;
@@ -146,7 +172,23 @@ function kitFit(text, width, maxLines, max, min) {
   if (lines.length > maxLines) {
     let cut = t;
     while (cut && kitWrap(cut + "…", width, size).length > maxLines) cut = cut.slice(0, -1);
+    // 切点落在拉丁词 / 数字中间（两侧都是非空白、非 CJK 字符，或数字后紧跟「万/亿/％」）就退到词首；整段只有一个超长词时只能硬切
+    const tok = /[^\\s\\u2E80-\\u9FFF\\uF900-\\uFAFF\\uFF00-\\uFFEF\\u3000-\\u303F]/;
+    const rest = t.slice(cut.length);
+    if (cut && rest && ((tok.test(cut.slice(-1)) && tok.test(rest.charAt(0))) || (/[0-9]$/.test(cut) && /^[万亿千百％‰倍]/.test(rest)))) {
+      const back = cut.replace(/[^\\s\\u2E80-\\u9FFF\\uF900-\\uFAFF\\uFF00-\\uFFEF\\u3000-\\u303F]+$/, "");
+      if (back.trim()) cut = back;
+    }
     lines = cut ? kitWrap(cut.replace(/[\\s,，;；:：]+$/, "") + "…", width, size) : [];
+  } else if (kitIsOrphan(lines, size)) {
+    let s2 = size;
+    let l2 = lines;
+    while (s2 > min && l2.length >= lines.length) {
+      s2 -= 2;
+      l2 = kitWrap(t, width, s2);
+    }
+    if (l2.length < lines.length) { size = s2; lines = l2; }
+    if (kitIsOrphan(lines, size)) lines = kitBalance(lines, width, size);
   }
   return { lines, size };
 }

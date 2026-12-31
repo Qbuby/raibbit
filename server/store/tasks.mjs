@@ -4,7 +4,7 @@
 // 认领后任务状态变 claimed，大厅列表（scope=market）只给 open，于是「认领完就消失」；
 // 任务本身不删，放弃后回到大厅。
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 export const TASK_STATUS = ["open", "claimed", "submitted", "approved", "rejected"];
@@ -36,15 +36,23 @@ export function createTaskStore(dataDir) {
   const dir = join(dataDir, "tasks");
   const indexPath = join(dir, "index.json");
   let index = null;
+  let loadedMtimeMs = -1;
   let chain = Promise.resolve();
 
+  /**
+   * 读盘后缓存在内存；但 index.json 被外部改过（mtime 变了）就重新读盘。
+   * 雷达每日脚本是直接写文件的，不这样做的话外部写入要等重启服务才生效。
+   */
   async function ensure() {
-    if (index) return index;
     await mkdir(dir, { recursive: true });
+    let st = null;
+    try { st = await stat(indexPath); } catch (e) { /* 文件还不存在 */ }
+    if (index && st && st.mtimeMs === loadedMtimeMs) return index;
     try {
       const parsed = JSON.parse(await readFile(indexPath, "utf8"));
       index = Array.isArray(parsed) ? parsed : [];
     } catch (e) { index = []; }
+    loadedMtimeMs = st ? st.mtimeMs : -1;
     return index;
   }
 
@@ -52,6 +60,7 @@ export function createTaskStore(dataDir) {
     const tmp = indexPath + ".tmp";
     await writeFile(tmp, JSON.stringify(index, null, 2), "utf8");
     await rename(tmp, indexPath);
+    try { loadedMtimeMs = (await stat(indexPath)).mtimeMs; } catch (e) { loadedMtimeMs = -1; }
   }
 
   function serial(fn) {
@@ -66,7 +75,7 @@ export function createTaskStore(dataDir) {
    */
   function view(t, full) {
     const base = {
-      id: t.id, title: t.title, tipId: t.tipId || "",
+      id: t.id, title: t.title, tipId: t.tipId || "", topic: t.topic || "life",
       sourceName: t.sourceName || "", date: t.date || "", url: t.url || "",
       tier: t.tier || "", score: t.score || 0, status: t.status, reward: t.reward,
       tags: t.tags || [],
@@ -100,7 +109,8 @@ export function createTaskStore(dataDir) {
       memeHook: String(input.memeHook || "").trim(),
       aiReason: String(input.aiReason || "").trim(),
       hints: String(input.hints || "").trim(),
-      tags: cleanTags(input.tags)
+      tags: cleanTags(input.tags),
+      topic: input.topic === "bci" ? "bci" : "life"
     };
   }
 

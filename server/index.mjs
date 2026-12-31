@@ -1,6 +1,8 @@
 // Raibbit AI 爆款流水线 · 服务端
 // 无框架、无构建步骤：node index.mjs
+import { studioRoutes } from "./lib/studio.mjs";
 import { createServer } from "node:http";
+import { randomBytes } from "node:crypto";
 import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import { createReadStream } from "node:fs";
@@ -9,10 +11,14 @@ import { join, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAssetStore, ASSET_TYPES } from "./store/assets.mjs";
 import { createProjectStore } from "./store/projects.mjs";
-import { createUserStore, DEFAULT_REWARD, FREE_TOPUP, MEMBER_FEE, TOPUP_DAILY_CAP, TOPUP_OPTIONS } from "./store/users.mjs";
+import { createUserStore, DEFAULT_REWARD, FREE_TOPUP, MEMBER_FEE, STUDIO_ENTRY_FEE, TOPUP_DAILY_CAP, TOPUP_OPTIONS } from "./store/users.mjs";
+import { openVideoAccess } from "./store/video-access.mjs";
 import { createTaskStore } from "./store/tasks.mjs";
+import { createReferenceStore } from "./store/references.mjs";
+import { analyzeVideo, decomposeVideo, compareProfiles } from "./lib/rsi.mjs";
 import { createSessions, hashPassword, tokenFromReq, verifyPassword } from "./lib/auth.mjs";
 import { findRaea } from "./lib/raea.mjs";
+import { aiStatus, proxyChat, proxyImage, pipeUpstream } from "./lib/ai-proxy.mjs";
 import { attachLogging } from "./lib/log.mjs";
 import { loadSkillText } from "./lib/skill.mjs";
 import { downloadAndImport, searchMusic } from "./lib/music.mjs";
@@ -29,6 +35,8 @@ const assets = createAssetStore(DATA);
 const projects = createProjectStore(DATA);
 const users = createUserStore(DATA);
 const tasks = createTaskStore(DATA);
+const references = createReferenceStore(DATA);
+const videoAccess = openVideoAccess(join(DATA, "video-access", "state.json"));
 const sessions = createSessions();
 
 /* ---------------------------------------------------------------- 鉴权小工具 */
@@ -49,6 +57,12 @@ async function requireAdmin(req) {
   const u = await requireUser(req);
   if (u.role !== "admin") throw httpErr(403, "只有管理员可以操作", { code: "not-admin" });
   return u;
+}
+
+/** 核款员：管理员且服务器显式授权 RAIBBIT_CAN_RECONCILE=1；不可审批自己的购买 */
+function vaReviewer(u) {
+  const canReconcile = u.role === "admin" && process.env.RAIBBIT_CAN_RECONCILE === "1";
+  return { ...u, canReconcile };
 }
 
 
@@ -126,14 +140,85 @@ async function sendFile(req, res, path, mime, downloadName, cacheControl = "priv
 const q = (url, k) => url.searchParams.get(k);
 
 /* ---------------------------------------------------------------- 路由 */
+const handleStudio = studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoAccess,projects});
 async function route(req, res, url) {
+  if (url.pathname.startsWith("/api/studio-v1/")) return handleStudio(req,res,url);
   const p = url.pathname;
   const method = req.method;
   let m;
 
   // ---- 健康检查 ----
   if (p === "/api/health" && method === "GET") {
-    return sendJson(res, 200, { ok: true, data: DATA, types: ASSET_TYPES, memberFee: MEMBER_FEE });
+    return sendJson(res, 200, { ok: true, data: DATA, types: ASSET_TYPES, memberFee: MEMBER_FEE, videoPlan: "starter-free-first" });
+  }
+
+  // ---- AI 代理：key 只在服务端环境变量，前端不持有 ----
+  if (p === "/api/ai/status" && method === "GET") {
+    return sendJson(res, 200, aiStatus());
+  }
+  if (p === "/api/ai/chat" && method === "POST") {
+    const body = await readJson(req);
+    // 客户端断开时中止上游请求
+    const ac = new AbortController();
+    res.on("close", () => ac.abort());
+    const upstream = await proxyChat(Object.assign({}, body, { signal: ac.signal }));
+    return await pipeUpstream(res, upstream);
+  }
+  if (p === "/api/ai/image" && method === "POST") {
+    const body = await readJson(req);
+    const ac = new AbortController();
+    res.on("close", () => ac.abort());
+    const upstream = await proxyImage(Object.assign({}, body, { signal: ac.signal }));
+    return await pipeUpstream(res, upstream);
+  }
+
+  // ---- RSI 参考爆款基准 + 对标分析 ----
+  if (p === "/api/references" && method === "GET") {
+    return sendJson(res, 200, { items: await references.list() });
+  }
+  if (p === "/api/references/import" && method === "POST") {
+    // raw video body，标题/指标/是否基准走 query
+    const bytes = await readBody(req, 300 * 1024 * 1024);
+    if (!bytes.length) return sendJson(res, 400, { error: "没有收到视频文件" });
+    const name = q(url, "name") || "reference.mp4";
+    const asset = await assets.add({ type: "slide", name, bytes, mime: req.headers["content-type"] || "video/mp4", source: "rsi-reference" });
+    let metrics = {};
+    try { metrics = JSON.parse(q(url, "metrics") || "{}"); } catch {}
+    // RSI 后端自动拆解：抽帧 + 视觉 LLM 逐维度分析（封面/标题/动画/贴图/排版/样式），不经用户操作
+    const profile = await decomposeVideo(assets.filePath(asset));
+    const rec = await references.add({
+      title: q(url, "title") || name,
+      platform: q(url, "platform") || "抖音",
+      metrics,
+      isBenchmark: q(url, "benchmark") !== "0",
+      videoAssetId: asset.id,
+      profile
+    });
+    return sendJson(res, 201, { reference: rec, asset });
+  }
+  if ((m = /^\/api\/references\/([A-Za-z0-9_]+)$/.exec(p))) {
+    if (method === "DELETE") return sendJson(res, 200, await references.remove(m[1]));
+    if (method === "GET") {
+      const r = await references.get(m[1]);
+      return r ? sendJson(res, 200, { reference: r }) : sendJson(res, 404, { error: "参考片不存在" });
+    }
+  }
+  if (p === "/api/rsi/compare" && method === "POST") {
+    const body = await readJson(req);
+    const refs = await references.list();
+    let ourProfile = body.ourProfile;
+    if (!ourProfile && body.assetId) {
+      const a = await assets.get(body.assetId);
+      if (a) ourProfile = await analyzeVideo(assets.filePath(a));
+    }
+    const ac = new AbortController(); res.on("close", () => ac.abort());
+    const result = await compareProfiles({
+      ourProfile: ourProfile || { objective: {} },
+      ourStructure: body.ourStructure || {},
+      references: refs,
+      signal: ac.signal
+    });
+    return sendJson(res, 200, result);
   }
 
   // ---- 账号与会话 ----
@@ -199,6 +284,123 @@ async function route(req, res, url) {
     } catch (e) {
       return sendJson(res, e.status || 400, { error: e.message, code: e.code, today: e.today, cap: e.cap });
     }
+  }
+
+  // ---- 孢子AI(bitboth) 视频权益：首条免费（含返修）→ 第二条起微信一次支付 ¥9.90 → 后续不限条数 ----
+  // 旧入口保留兼容，但不再按次扣 20 积分；是否可用由 /api/video-access 决定。
+  if (p === "/api/studio/enter" && method === "POST") {
+    const u = await requireUser(req);
+    return sendJson(res, 200, {
+      charged: 0, fee: 0, reason: "video-access-plan",
+      user: users.pub(u), access: videoAccess.info(u)
+    });
+  }
+  if (p === "/api/video-access" && method === "GET") {
+    const u = await requireUser(req);
+    return sendJson(res, 200, videoAccess.info(u));
+  }
+  if (p === "/api/video-access/reserve" && method === "POST") {
+    const u = await requireUser(req);
+    const body = await readJson(req);
+    // 作品 rootId 由服务端从可信记录解析：传 projectId 时核验工程归属；
+    // 新作品不传 rootId 时由服务端颁发（客户端只拿业务结果），避免客户端自报身份。
+    let rootId = String(body.rootId || "").trim();
+    if (body.projectId) {
+      const proj = await projects.get(String(body.projectId));
+      if (!proj) throw httpErr(404, "工程不存在", { code: "project-not-found" });
+      if (proj.ownerId && proj.ownerId !== u.id) throw httpErr(403, "工程不属于当前账号", { code: "WORK_OWNER" });
+      rootId = String(proj.rootId || proj.id);
+    }
+    if (rootId.startsWith("film_")) throw httpErr(403, "请从新版作品返修");
+    if (!rootId) rootId = "w_" + randomBytes(10).toString("hex");
+    if (!/^[A-Za-z0-9_-]{3,80}$/.test(rootId)) throw httpErr(400, "作品标识非法", { code: "WORK_OWNER" });
+    return sendJson(res, 200, videoAccess.reserve(u, { ownerId: u.id, rootId: rootId }));
+  }
+  if (p === "/api/video-access/conclude" && method === "POST") {
+    const u = await requireUser(req);
+    const body = await readJson(req);
+    const rootId = String(body.rootId || "").trim();
+    if (rootId.startsWith("film_")) throw httpErr(403, "新版作品由渲染服务核验");
+    return sendJson(res, 200, videoAccess.conclude(u, {
+      ownerId: u.id, rootId,
+      terminal: body.terminal === true, activeJobs: Number(body.activeJobs) || 0,
+      hasDeliverable: Boolean(body.hasDeliverable)
+    }, String(body.ticket || ""), String(body.outcome || "")));
+  }
+  if (p === "/api/video-access/orders" && method === "POST") {
+    const u = await requireUser(req);
+    return sendJson(res, 200, videoAccess.checkout(u));
+  }
+  if ((m = /^\/api\/video-access\/orders\/([A-Za-z0-9]+)\/reported$/.exec(p)) && method === "POST") {
+    const u = await requireUser(req);
+    return sendJson(res, 200, videoAccess.report(u, m[1]));
+  }
+  // 核款员后台：必须管理员且显式开启 canReconcile（环境变量 RAIBBIT_CAN_RECONCILE=1）
+  if (p === "/api/admin/video-access/orders" && method === "GET") {
+    const u = await requireAdmin(req);
+    return sendJson(res, 200, { items: videoAccess.orders(vaReviewer(u)) });
+  }
+  if ((m = /^\/api\/admin\/video-access\/([A-Za-z0-9]+)\/review$/.exec(p)) && method === "POST") {
+    const u = await requireAdmin(req);
+    const body = await readJson(req);
+    return sendJson(res, 200, videoAccess.review(vaReviewer(u), {
+      code: m[1], decision: body.decision, amountFen: body.amountFen,
+      receipt: body.receipt, matchedCode: body.matchedCode
+    }));
+  }
+
+  // 管理员运行日志（详细）：白名单日志文件，按级别/关键词筛选，返回解析后的条目 + 原始行
+  if (p === "/api/admin/logs" && method === "GET") {
+    await requireAdmin(req);
+    const LOG_SOURCES = {
+      server: { file: join(DATA, "server.log"), label: "服务日志 server.log" },
+      old: { file: join(DATA, "server.log.old"), label: "上一份服务日志 server.log.old" },
+      radar: { file: join(DATA, "radar-daily.log"), label: "雷达日志 radar-daily.log" }
+    };
+    const src = q(url, "source") || "server";
+    const picked = LOG_SOURCES[src];
+    if (!picked) return sendJson(res, 400, { error: "未知日志来源", code: "bad-source" });
+    const limit = Math.max(1, Math.min(2000, Number(q(url, "lines")) || 300));
+    const level = q(url, "level") || "all";
+    const kw = (q(url, "q") || "").trim().toLowerCase();
+    const order = q(url, "order") === "desc" ? "desc" : "asc";
+    let raw = "", st = null;
+    try { st = await stat(picked.file); raw = await readFile(picked.file, "utf8"); } catch (e) { /* 日志文件不存在 → 返回空列表 */ }
+    const entries = [];
+    const headRe = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[(log|warn|error|crash|exit)\] ([\s\S]*)$/;
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line) continue;
+      const hm = headRe.exec(line);
+      if (hm) entries.push({ time: hm[1], level: hm[2], msg: hm[3], detail: [] });
+      else if (entries.length) entries[entries.length - 1].detail.push(line);
+      else entries.push({ time: "", level: "raw", msg: line, detail: [] });
+    }
+    for (const e of entries) {
+      const rm = /^([A-Z]+) (\S+) (\d{3}) (\d+)ms$/.exec(e.msg);
+      if (rm) { e.method = rm[1]; e.path = rm[2]; e.status = Number(rm[3]); e.ms = Number(rm[4]); }
+      if (/^\[studio\]/.test(e.msg)) e.tag = "studio";
+      else if (/^\[raibbit\]/.test(e.msg)) e.tag = "raibbit";
+    }
+    const levelMatch = (lv) => {
+      if (level === "all") return true;
+      if (level === "error") return lv === "error" || lv === "crash";
+      if (level === "warn") return lv === "warn";
+      if (level === "info") return lv === "log" || lv === "exit";
+      return lv === level;
+    };
+    let list = entries.filter((e) => levelMatch(e.level) && (!kw || (e.msg + "\n" + e.detail.join("\n")).toLowerCase().includes(kw)));
+    const matched = list.length;
+    list = list.slice(-limit);
+    if (order === "desc") list = list.reverse();
+    return sendJson(res, 200, {
+      source: src, label: picked.label, exists: Boolean(st), size: st ? st.size : 0,
+      mtime: st ? st.mtime.toISOString() : null,
+      total: entries.length, matched, returned: list.length, limit, level, q: q(url, "q") || "", order,
+      lines: list.map((e) => ({
+        time: e.time, level: e.level, msg: e.msg, detail: e.detail,
+        method: e.method || null, path: e.path || null, status: e.status ?? null, ms: e.ms ?? null, tag: e.tag || null
+      }))
+    });
   }
 
   if (p === "/api/users" && method === "GET") {
@@ -389,7 +591,10 @@ async function route(req, res, url) {
     return sendJson(res, 200, { items: await projects.list() });
   }
   if (p === "/api/projects" && method === "POST") {
-    const cfg = await projects.create(await readJson(req));
+    const body = await readJson(req);
+    const u = await currentUser(req);
+    if (u && !body.ownerId) body.ownerId = u.id;
+    const cfg = await projects.create(body);
     return sendJson(res, 201, { project: cfg });
   }
   if ((m = /^\/api\/projects\/([A-Za-z0-9_-]+)$/.exec(p))) {
@@ -398,7 +603,15 @@ async function route(req, res, url) {
       return cfg ? sendJson(res, 200, { project: cfg }) : sendJson(res, 404, { error: "工程不存在" });
     }
     if (method === "PUT") {
-      const cfg = await projects.save(m[1], await readJson(req));
+      const prev = await projects.get(m[1]);
+      if (!prev) return sendJson(res, 404, { error: "工程不存在" });
+      const body = await readJson(req);
+      const u = await currentUser(req);
+      // 归属与作品根 ID 是服务端事实：保存修订时保留，不能被请求体覆盖
+      if (prev.ownerId) body.ownerId = prev.ownerId;
+      else if (u && !body.ownerId) body.ownerId = u.id;
+      body.rootId = prev.rootId || prev.id;
+      const cfg = await projects.save(m[1], body);
       return sendJson(res, 200, { project: cfg });
     }
     if (method === "DELETE") {
@@ -466,10 +679,14 @@ async function route(req, res, url) {
   }
 
   // ---- 前端（单文件，由服务端托管）----
-  if ((p === "/" || p === "/index.html") && method === "GET") {
+  // / 是新版浅色工作台；/classic 是旧版深色流水线/工坊（新版工作台内嵌用）
+  if ((p === "/" || p === "/index.html" || p === "/workbench" || p === "/classic" || p === "/ai-pipeline.html") && method === "GET") {
+    const file = (p === "/classic" || p === "/ai-pipeline.html")
+      ? join(HERE, "..", "dist", "ai-pipeline.html")
+      : join(HERE, "..", "dist", "workbench.html");
     try {
-      const buf = await readFile(WEB_FILE);
-      // 单文件前端有 900 多 KB：支持 gzip 后能压到四分之一左右，
+      const buf = await readFile(file);
+      // 单文件前端有 1MB+：支持 gzip 后能压到四分之一左右，
       // 走慢速链路（比如 SSH 隧道）时这是能不能加载完的关键
       const acceptsGzip = /\bgzip\b/.test(String(req.headers["accept-encoding"] || ""));
       if (acceptsGzip) {
@@ -487,7 +704,7 @@ async function route(req, res, url) {
       return res.end(buf);
     } catch (e) {
       res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-      return res.end(`前端文件不存在：${WEB_FILE}\n先在项目根目录跑 node build.mjs`);
+      return res.end(`前端文件不存在：${file}\n先在项目根目录跑 node build.mjs`);
     }
   }
 
@@ -527,7 +744,7 @@ const HOST = process.env.RAIBBIT_HOST || "127.0.0.1";
 server.listen(PORT, HOST, () => {
   console.log(`Raibbit 服务端已启动： http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}${HOST === "0.0.0.0" ? "（已对外监听）" : ""}`);
   console.log(`数据目录： ${DATA}`);
-  console.log(`前端文件： ${WEB_FILE}`);
+  console.log(`前端文件： ${WEB_FILE}（/classic） + workbench.html（/）`);
   // 代码动画模板的缩略图在后台预热（每张十几秒），不耽误启动
   prewarmPreviews(DATA);
 });

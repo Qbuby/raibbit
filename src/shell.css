@@ -20,6 +20,13 @@
 }
 
 .app-brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex-shrink: 1; }
+/* 新版工作台用 iframe 嵌入旧版流水线/工坊：隐藏外层顶栏与引导 */
+body.embed-mode .app-bar { display: none !important; }
+body.embed-mode .guide-tab { display: none !important; }
+.app-logo {
+  height: 42px; width: auto; display: block; flex-shrink: 0;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.45));
+}
 .app-emblem {
   width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0;
   display: block; object-fit: cover;
@@ -69,10 +76,11 @@
 .app-chip.has { color: var(--gold-hi); border-color: rgba(182, 137, 56, 0.5); }
 
 @media (max-width: 900px) {
-  .app-title { display: none; }
+  .app-logo { height: 34px; }
   .app-chip { max-width: 120px; }
 }
 @media (max-width: 640px) {
+  .app-logo { height: 30px; }
   .app-arrow { display: none; }
   .app-step { padding: 5px 9px; font-size: 11px; }
   .app-chip { display: none; }
@@ -383,7 +391,7 @@
 .rv-fact .tag.s3, .rv-fact .tag.s4 { background: rgba(217, 119, 6, 0.16); color: #fde68a; }
 .rv-fact .tag.unverified { background: rgba(166, 52, 41, 0.2); color: #fca5a5; }
 
-/* ---------- 品牌：Raibbit AI logo（工坊品牌区改用图片） ---------- */
+/* ---------- 品牌：孢子AI logo（工坊品牌区改用图片） ---------- */
 #view-video .brand-emblem { object-fit: cover; }
 
 /* ---------- 素材库 / 工程弹窗 ---------- */

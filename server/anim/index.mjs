@@ -7,6 +7,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildPrelude, DEFAULT_SIZE, FPS } from "./kit.mjs";
 import { findRaea, parseRenderStatus, runRaea } from "../lib/raea.mjs";
+import { findFfmpeg } from "../lib/music.mjs";
+import { spawn } from "node:child_process";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BUILTIN_DIR = join(HERE, "compositions");
@@ -209,6 +211,11 @@ const clampInt = (v, lo, hi, fb) => {
 
 /** 质检结论：按级别归类。安全区一类降为提示——动画嵌在工坊的轮播视窗里播，平台 UI 遮不到它。 */
 function summarizeCheck(check) {
+  if (!Array.isArray(check?.findings)) {
+    return { passed: false, errors: 1, warns: 0, notes: 0, findings: [
+      { level: "error", check: "report", says: "未取得有效质检报告，需复核", at: [] }
+    ] };
+  }
   const findings = (Array.isArray(check && check.findings) ? check.findings : []).map((f) => {
     const row = {
       level: f.level === "error" ? "error" : f.level === "warn" || f.level === "warning" ? "warn" : "note",
@@ -292,6 +299,30 @@ const fileExists = (f) => stat(f).then(() => true, () => false);
  *          seconds?:number, width?:number, height?:number, name?:string, signal?:AbortSignal}} input
  * @returns {Promise<{asset:object, check:object, ms:{total:number, frame:number|null}, size:{width:number,height:number,seconds:number}}>}
  */
+/**
+ * raea 输出的 mp4 在某些无头/服务器 Chromium 里解不出画面（DEMUXER_ERROR_NO_SUPPORTED_STREAMS），
+ * 导致动画挂不上幕、退回内置示意图。统一转码成 webm（VP9+Opus）——浏览器兼容最稳。
+ * 转码失败就退回原始 mp4，不阻断渲染。
+ */
+async function toBrowserFriendly(mp4Path, dir, signal) {
+  const ffmpeg = findFfmpeg();
+  if (!ffmpeg) return { bytes: await readFile(mp4Path), name: "mp4", mime: "video/mp4" };
+  const outPath = join(dir, "out.webm");
+  const args = ["-y", "-i", mp4Path, "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-c:a", "libopus", "-deadline", "realtime", "-cpu-used", "4", outPath];
+  const ok = await new Promise((resolve) => {
+    let child;
+    try { child = spawn(ffmpeg, args, { windowsHide: true }); } catch { return resolve(false); }
+    const onAbort = () => { try { child.kill(); } catch {} };
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    child.on("error", () => resolve(false));
+    child.on("close", (code) => { if (signal) signal.removeEventListener("abort", onAbort); resolve(code === 0); });
+  });
+  if (!ok) return { bytes: await readFile(mp4Path), name: "mp4", mime: "video/mp4" };
+  const bytes = await readFile(outPath).catch(() => null);
+  if (!bytes || bytes.length < 1024) return { bytes: await readFile(mp4Path), name: "mp4", mime: "video/mp4" };
+  return { bytes, name: "webm", mime: "video/webm" };
+}
+
 export async function renderAnimation(input) {
   return enqueue(async () => {
     const { dataDir, assets } = input;
@@ -326,16 +357,20 @@ export async function renderAnimation(input) {
         if (!status.message) throw fail(500, "raea 没有给出结果。", { detail: String(r.stderr || "").slice(-1200) });
         throw fail(422, status.message, { component: status.component || undefined });
       }
-      const bytes = await readFile(join(dir, "out.mp4")).catch(() => null);
-      if (!bytes || bytes.length < 1024) throw fail(500, "raea 报告渲染成功，但没有产出视频文件。", { detail: String(r.stdout).slice(-800) });
+      const mp4Path = join(dir, "out.mp4");
+      const raw = await readFile(mp4Path).catch(() => null);
+      if (!raw || raw.length < 1024) throw fail(500, "raea 报告渲染成功，但没有产出视频文件。", { detail: String(r.stdout).slice(-800) });
 
+      // 转成浏览器兼容的 webm，避免无头/服务器 Chromium 解不出 mp4 导致动画挂不上幕
+      const friendly = await toBrowserFriendly(mp4Path, dir, input.signal);
+      const bytes = friendly.bytes;
       const check = summarizeCheck(await readJson(join(dir, "out.check.json"), null));
-      const name = String(input.name || `${tpl ? tpl.name : "代码动画"}.mp4`).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").slice(0, 90);
+      const baseName = String(input.name || `${tpl ? tpl.name : "代码动画"}`).replace(/[\\/:*?"<>|\u0000-\u001f]/g, "").replace(/\.(mp4|webm)$/i, "").slice(0, 90);
       const asset = await assets.add({
         type: "slide",
-        name: /\.mp4$/i.test(name) ? name : `${name}.mp4`,
+        name: `${baseName}.${friendly.name}`,
         bytes,
-        mime: "video/mp4",
+        mime: friendly.mime,
         source: "raea",
         tags: ["code-anim"].concat(tpl ? [tpl.id] : []),
         meta: { anim: { template: tpl ? tpl.id : null, templateName: tpl ? tpl.name : null, props, seconds, width, height, check: { passed: check.passed, errors: check.errors, warns: check.warns } } },

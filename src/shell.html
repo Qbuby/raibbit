@@ -1,25 +1,29 @@
-<!-- ==================== 合并版外壳：一级任务大厅 / 二级工作区 ==================== -->
+<!-- ==================== 合并版外壳：一级选题大厅 / 二级工作区 ==================== -->
 <header class="app-bar">
   <div class="app-brand">
-    <img class="app-emblem" src="{{LOGO}}" alt="Raibbit AI" />
-    <div class="app-title">Raibbit AI 爆款流水线</div>
+    <img class="app-logo" src="{{LOGO}}" alt="孢子AI" />
+    <!-- 供视频封面 canvas 叠加原样品牌标志使用（不在界面显示） -->
+    <img id="raibbitLogoImg" src="{{LOGO}}" alt="" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;" />
   </div>
 
-  <!-- 一级：只有任务大厅；二级才出现面包屑 + 工作区步骤 -->
+  <!-- 一级：大厅及管理员爆料雷达；二级才出现面包屑 + 工作区步骤 -->
   <nav class="app-steps" id="appSteps">
-    <button type="button" class="app-step app-step-main active" data-view="tasks" id="appStepTasks">任务大厅</button>
+    <button type="button" class="app-step app-step-main active" data-view="tasks" id="appStepTasks">选题大厅</button>
   </nav>
 
   <!-- 二级工作区导航：面包屑（返回大厅）+ 三个步骤 -->
   <nav class="wk-nav" id="wkNav" hidden>
-    <button type="button" class="wk-back" id="wkBack" title="回到任务大厅">← 任务大厅</button>
+    <button type="button" class="wk-back" id="wkBack" title="回到选题大厅">← 选题大厅</button>
     <span class="wk-sep">/</span>
     <span class="wk-task" id="wkTaskName" title="当前任务">未认领任务</span>
     <div class="wk-steps">
-      <button type="button" class="app-step" data-view="onetake">一键出片</button>
-      <button type="button" class="app-step" data-view="copy">文案工坊</button>
-      <button type="button" class="app-step" data-view="video">视频工坊</button>
       <button type="button" class="app-step" data-view="radar" id="appStepRadar" hidden>爆料雷达</button>
+      <button type="button" class="app-step" data-view="pipeline" id="appStepPipeline">生成视频</button>
+      <button type="button" class="app-step" data-view="onetake">一键出片</button>
+      <span id="advancedSteps" hidden>
+        <button type="button" class="app-step" data-view="copy">文案工坊</button>
+        <button type="button" class="app-step" data-view="video">视频工坊</button>
+      </span>
     </div>
   </nav>
 
@@ -30,6 +34,7 @@
       <button type="button" class="btn btn-xs" id="appBtnAssets" title="素材库：底图 / 封面 / 轮播 / 贴纸 / 音频">素材库</button>
       <button type="button" class="btn btn-xs" id="appBtnProjects" title="工程：保存到服务端 / 载入">工程</button>
       <button type="button" class="btn btn-xs" id="appBtnLlm">大模型</button>
+      <button type="button" class="btn btn-xs" id="btnAdvanced" title="展开/收起高级工坊（文案工坊 / 视频工坊）">高级模式</button>
     </span>
     <!-- 账号：积分余额 + 联盟勋章（未登录时只显示「登录」） -->
     <span class="acct" id="acctBox" hidden>
@@ -123,7 +128,84 @@
   </div>
 </section>
 
-<!-- ==================== 视图 1：任务大厅（一级页面，参考 Upwork：左筛选 / 中任务卡 / 右详情） ==================== -->
+<!-- ==================== 视图 P：极简流水线（默认，输入+少量开关→异步出片） ==================== -->
+<section id="view-pipeline" class="app-view">
+  <div class="pl-wrap">
+    <div class="pl-hero">
+      <h1>生成视频</h1>
+      <p>从材料生成文案、动画和封面草稿。审核后再导出。</p>
+    </div>
+
+    <div class="card pl-input-card">
+      <div class="field">
+        <div class="field-lbl"><span>爆料 / 选题</span><span class="pl-hint">粘贴原文，或从选题大厅选一条</span></div>
+        <textarea id="plInput" class="ta" rows="4" placeholder="粘贴一条科研爆料 / 新闻摘要 / 选题，例如：科隆萨尔生物复活 2 只新恐狼…"></textarea>
+      </div>
+      <div class="field">
+        <div class="field-lbl"><span>从任务选（可选）</span></div>
+        <select id="plTaskPick" class="inp"><option value="">— 不选择，用上面的输入 —</option></select>
+      </div>
+      <div class="pl-opts">
+        <div class="field"><div class="field-lbl"><span>选题类型</span></div>
+          <select id="plTopic" class="inp">
+            <option value="research">科研进展</option>
+            <option value="industry">产业人物</option>
+            <option value="debunk">打假辟谣</option>
+            <option value="data">数据盘点</option>
+            <option value="policy">政策监管</option>
+          </select>
+        </div>
+        <div class="field"><div class="field-lbl"><span>账号状态</span></div>
+          <select id="plPunish" class="inp">
+            <option value="no">正常</option>
+            <option value="yes">处罚期 / 限流（自动保守+降级）</option>
+          </select>
+        </div>
+        <div class="field"><div class="field-lbl"><span>封面风格</span></div>
+          <select id="plCoverStyle" class="inp">
+            <option value="tech">深蓝科技</option>
+            <option value="editorial">学术期刊</option>
+            <option value="debunk">打假质疑</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex-row">
+        <button type="button" id="plGen" class="btn btn-gold btn-sm">⚡ 生成视频</button>
+        <span class="pl-hint" id="plNeedCfg"></span>
+      </div>
+    </div>
+
+    <div class="card" id="plProgressCard" hidden>
+      <div class="card-hd"><span class="card-ttl">生产中</span><span class="badge" id="plBadge">进行中</span></div>
+      <div id="plSteps" class="pl-steps"></div>
+      <div id="plLog" class="cw-status" hidden></div>
+    </div>
+
+    <div class="card" id="plDoneCard" hidden>
+      <div class="card-hd"><span class="card-ttl">视频草稿</span><span class="badge" id="plDoneBadge">待审核</span></div>
+      <div class="pl-result">
+        <div id="plThumb" class="pl-thumb"></div>
+        <div class="pl-result-info">
+          <div id="plDoneTitle" class="pl-done-title"></div>
+          <div id="plDoneMeta" class="pl-hint"></div>
+          <div class="flex-row">
+            <button type="button" id="plDownload" class="btn btn-gold btn-sm">开始导出 MP4</button>
+            <button type="button" id="plGoReview" class="btn btn-sm">去审核台微调</button>
+            <button type="button" id="plAgain" class="btn btn-xs">再生成一条</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RSI 是后端自动服务：自动扒取/拆解同赛道爆款、自动对标优化。用户不可操作，这里只展示本轮优化结果 -->
+    <div class="card pl-rsi-card" id="plRsiCard" hidden>
+      <div class="card-hd"><span class="card-ttl">草稿结构对标</span><span class="badge" id="plRsiBadge">—</span></div>
+      <div id="plRsiBody" class="pl-rsi-body"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 视图 1：选题大厅（一级页面，参考 Upwork：左筛选 / 中任务卡 / 右详情） ==================== -->
 <section id="view-tasks" class="app-view">
   <div class="mk-wrap">
 
@@ -131,12 +213,16 @@
     <div class="mk-head">
       <div class="mk-head-top">
         <div>
-          <h1 class="mk-title">任务大厅</h1>
+          <h1 class="mk-title">选题大厅</h1>
           <p class="mk-sub">每条爆料按解读角度拆成任务。消耗积分加入联盟后，才能看到爆料摘要并认领任务去做视频；交付被采纳还会拿到积分奖励。</p>
         </div>
-        <span class="badge pine" id="tkCount">0 个任务</span>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end">
+          <button type="button" id="tkGoStudio" class="btn btn-gold btn-sm" title="不需要认领任务，直接进视频工坊自己做视频">🎬 直接做视频</button>
+          <span class="badge pine" id="tkCount">0 个任务</span>
+        </div>
       </div>
       <div class="mk-tabs" id="tkTabs">
+        <button type="button" class="mk-tab" id="radarEntry" hidden>爆料雷达</button>
         <button type="button" class="mk-tab is-on" data-tkscope="market">可认领任务</button>
         <button type="button" class="mk-tab" data-tkscope="mine">我的任务</button>
         <button type="button" class="mk-tab" data-tkscope="review" id="tkTabReview" hidden>待审核</button>
@@ -169,6 +255,13 @@
           <div class="field">
             <div class="field-lbl"><span>从雷达已抓情报中挑选</span></div>
             <select id="tkTipPick" class="sel"></select>
+            <label>发布赛道
+              <select id="tkRadarTopic" class="sel">
+                <option value="">请核对这条爆料的赛道</option>
+                <option value="bci">脑机接口</option>
+                <option value="life">AI 生命科学</option>
+              </select>
+            </label>
           </div>
           <div class="field">
             <div class="field-lbl"><span>解读角度（AI 生成后可在下框增删改）</span></div>
@@ -216,6 +309,22 @@
             <button type="button" class="mk-chip is-on" data-tier="">全部</button>
             <button type="button" class="mk-chip" data-tier="S">S 级</button>
             <button type="button" class="mk-chip" data-tier="A">A 级</button>
+          </div>
+        </div>
+        <div class="mk-flt">
+          <div class="mk-flt-ttl">方向</div>
+          <div class="mk-chips" id="tkFltTopic">
+            <button type="button" class="mk-chip is-on" data-topic="">全部</button>
+            <button type="button" class="mk-chip" data-topic="bci">脑机接口</button>
+            <button type="button" class="mk-chip" data-topic="life">生命科学</button>
+          </div>
+        </div>
+        <div class="mk-flt">
+          <div class="mk-flt-ttl">发布时间</div>
+          <div class="mk-chips" id="tkFltWhen">
+            <button type="button" class="mk-chip is-on" data-when="">全部</button>
+            <button type="button" class="mk-chip" data-when="today">今天新增</button>
+            <button type="button" class="mk-chip" data-when="3d">最近 3 天</button>
           </div>
         </div>
         <div class="mk-flt">
@@ -526,6 +635,53 @@
 </div>
 
 <!-- ==================== 弹窗：登录 / 注册 ==================== -->
+<!-- ==================== 新手引导（可「不再提示」，右侧常驻入口） ==================== -->
+<div id="modalGuide" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+  <div class="as-panel" style="max-width:560px;">
+    <div class="as-head">
+      <div class="as-title">使用引导</div>
+      <button type="button" id="guideClose" class="btn btn-xs">✕</button>
+    </div>
+    <div class="as-note" style="margin-bottom:10px;">照着做，几分钟就能出第一条视频。</div>
+    <ol class="guide-steps">
+      <li><b>注册 / 登录</b>：右上角点「登录」。第一个注册的账号自动成为管理员，注册即送 120 积分。</li>
+      <li><b>加入联盟</b>：第一次认领任务时会自动扣 100 积分入盟，之后认领不再扣费。入盟后才能看到爆料摘要和角度细节。</li>
+      <li><b>认领任务 → 出片</b>：在选题大厅挑一条，点「⚡ 直接生成视频」走极简流水线；想精修就点「高级编辑」进文案 / 视频工坊。</li>
+      <li><b>视频权益</b>：新用户免费制作 1 条视频（含返修）；第二条起微信一次支付 ¥9.90，核款通过后后续视频不限条数。</li>
+      <li><b>提交交付 → 拿奖励</b>：做完在审核台点「提交交付」，管理员采纳后发放奖励积分。</li>
+      <li><b>积分不够</b>：内测期可在账号弹窗里每天免费充值；也可以多交付任务赚奖励。</li>
+    </ol>
+    <div class="flex-row" style="margin-top:14px;">
+      <button type="button" id="guideNever" class="btn btn-xs">不再提示</button>
+      <button type="button" id="guideOk" class="btn btn-gold btn-sm" style="flex:1;">我知道了</button>
+    </div>
+  </div>
+</div>
+<!-- ==================== 弹窗：视频制作权益 / 微信扫码核款 ==================== -->
+<div id="modalPay" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+  <div class="as-panel" style="max-width:460px;">
+    <div class="as-head">
+      <div class="as-title">孢子AI · 视频制作</div>
+      <button type="button" id="payClose" class="btn btn-xs">✕</button>
+    </div>
+    <div class="as-note">一次付费，后续视频不限条数。新用户首条免费制作，含该作品的返修。</div>
+    <div style="text-align:center;margin:14px 0;">
+      <div style="font-size:18px;font-weight:700;">微信扫码支付 <b style="color:#ffd166;">¥9.90</b></div>
+      <img id="payQrImg" src="{{PAY_QR}}" alt="微信收款码" style="width:220px;height:220px;margin:12px auto;display:block;border-radius:10px;background:#fff;padding:6px;" />
+      <div style="font-size:12px;color:#aaa;">如微信允许备注，请附订单号；付款后点下方按钮提交核款申请</div>
+      <div style="margin-top:8px;font-family:monospace;font-size:13px;">订单号：<b id="payOrderCode">—</b></div>
+    </div>
+    <div id="payMsg" class="cw-status" hidden></div>
+    <div class="flex-row" style="margin-top:10px;">
+      <button type="button" id="payDownload" class="btn btn-xs">保存收款码</button>
+      <button type="button" id="payReport" class="btn btn-gold btn-sm" style="flex:1;">我已付款，提交核款</button>
+    </div>
+    <div class="as-note" style="margin-top:10px;">提交后状态为「等待核款，请勿重复支付」。核款通过后刷新即可继续制作；核款员在后台独立核对收款流水，点击或截图不会直接开通。</div>
+  </div>
+</div>
+
+<button type="button" id="guideTab" class="guide-tab" title="打开使用引导">使用引导</button>
+
 <div id="modalAuth" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
   <div class="as-panel" style="max-width:420px;">
     <div class="as-head">
@@ -579,6 +735,12 @@
         <button type="button" id="grantBtn" class="btn btn-gold btn-xs">发放</button>
       </div>
       <div id="grantMsg" class="as-note"></div>
+    </div>
+    <div class="sub-box" id="acctVaBox" hidden>
+      <div class="card-ttl" style="font-size:12px;">视频核款（管理员）</div>
+      <div class="as-note">独立核对微信收款流水后填入交易凭据再「确认到账」；用户自报不会直接开通，同一凭据只能给一个账号开通，核款员不能审批自己的购买。</div>
+      <div id="vaOrderList" class="tk-ledger"></div>
+      <div id="vaMsg" class="as-note"></div>
     </div>
     <div class="flex-row">
       <button type="button" id="acctLogout" class="btn btn-sm">退出登录</button>

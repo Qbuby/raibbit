@@ -52,8 +52,12 @@
           if (b) b.click();
         },
 
-        /** 直接触发工坊原生的导出流程（进度条、取消按钮都在舞台下方） */
-        exportVideo: (fmt) => startExportVideo(fmt || null),
+        /** 直接触发工坊原生的导出流程（进度条、取消按钮都在舞台下方）；导出前先过视频权益闸 */
+        exportVideo: (fmt) => {
+          const run = () => startExportVideo(fmt || null);
+          if (window.__raibbitGuardExport) return window.__raibbitGuardExport(run);
+          return run();
+        },
 
         /** 触发生图封面；内部会先 agentReadUI() 读取面板上的最新配置 */
         generateCover: async (prompt) => {
@@ -187,6 +191,8 @@
           state.lastFocusedTextId = "taSlideCopy";
           state.layoutStyle = "classic-title";
           state.coverEnabled = false;        // 旧封面属于上一个选题，先关掉
+          // 流水线出片必须干净：清掉上一个工程遗留的贴纸（否则兔子贴纸会压在卡片中间、造成重复与错位）
+          try { state.stickers = []; } catch (e) {}
 
           if (p.headline1 != null) state.headline1 = String(p.headline1);
           if (p.headline2 != null) state.headline2 = String(p.headline2);
