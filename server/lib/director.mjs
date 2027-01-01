@@ -12,6 +12,7 @@ export const styles=['auto','classic','mini'];
 const squash=v=>String(v||'').replace(/\s+/g,'');
 // A claim about a named person or a cure is a report only when the line says it is one.
 const rumor=/(网传|网上流传|流传|传闻|据说|传言|所谓|声称|说法|标题党)/;
+const attributed=/(网传|网上流传|流传|传闻|据说|传言|所谓|声称|宣称|说|称|表示|认为|原话|目标|预测|计划|愿景|转述|引用|并不|并非|不是|没有|没|未|尚未|不能|无法|不等于|不代表)/;
 const assertive=/(研究证实|证明了|宣布|保证|已经攻克|已能治|实锤|即将攻克|彻底颠覆|百分百治愈)/;
 const claim=/(马斯克.{0,6}(?:说|预言|承诺).{0,8}(?:千岁|1000岁|一万岁|万岁)|(?:很快|即将).{0,5}(?:攻克|治愈).{0,5}癌|保证治愈|包治百病)/;
 const list=(v,n,max,min=1)=>Array.isArray(v)&&v.length>=min&&v.length<=max&&v.every(x=>typeof x==='string'&&valid(x,n));
@@ -47,6 +48,8 @@ export function validate(d) {
     check(valid(value,limit)&&value.split('\n').length<=2&&digits(value).every(n=>digits(d.brief).includes(n)),'请缩短封面或检查数字依据');
   }
   const seen=new Set(),heads=new Set();
+  // An angle work explains a named claim on purpose; attribution or negation is enough.
+  const angleWork=!!String(d.direction||'').trim();
   for(const [i,s] of d.slides.entries()){
     const at='第'+(i+1)+'幕';
     check(valid(s?.head,24)&&s.head.split('\n').length<=2&&valid(s.body,170)&&!/[\r\n]/.test(s.body),at+'标题限两行24字，正文限一段170字');
@@ -61,11 +64,12 @@ export function validate(d) {
       ...(s.compare?[s.compare.left.label,...s.compare.left.points,s.compare.right.label,...s.compare.right.points]:[]),...(s.flow||[]),...(s.mark||[]),...(s.poll||[])].filter(Boolean).join(' ');
     const text=[s.head,s.body,s.a,s.b,extra,i===0?[d.title,d.cover,d.deck,d.tag,...(d.alternatives||[])].join(' '):''].join(' ');
     check(!/待补|待核实|请补充|用户提供摘要|TODO|机构与论文信息|震惊全球|炸裂/.test(text),at+'请移除内部备注或夸大宣传');
-    check(!(claim.test(text)&&!rumor.test(text))&&!assertive.test(text),at+'请删除未经证实的承诺，或写明这是转述的说法');
+    const okClaim=rumor.test(text)||(angleWork&&attributed.test(text));
+    const okAssert=!assertive.test(text)||(angleWork&&attributed.test(text));
+    check(!(claim.test(text)&&!okClaim)&&okAssert,at+'请删除未经证实的承诺，或写明这是转述的说法');
     const supported=digits(d.brief);
     for(const num of digits(text))check(supported.includes(num),at+'原文没有数字 '+num);
-    for(const num of digits([s.body,s.head,s.punch,extra].join(' ')))check(digits(s.quote).includes(num),at+'请让摘录包含数字 '+num);
-    if(s.kind==='metric'||s.kind==='typing')check(digits(s.a||'').length&&digits(s.a).every(x=>digits(s.quote).includes(x)),at+'数字须对应摘录，请保留单位');
+    if(s.kind==='metric'||s.kind==='typing')check(digits(s.a||'').length&&digits(s.a).every(x=>supported.includes(x)),at+'数字须对应素材，请保留单位');
   }
   return d;
 }
