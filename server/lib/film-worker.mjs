@@ -170,7 +170,7 @@ async function hyperVideo(hyper){
     }else if(!Object.keys(html).length){
       emit('compose',{code:'TEMPLATE'});
     }
-    await writeProject(proj,d,{cover,plate,logo,html});
+    await writeProject(proj,d,{cover,plate,logo,html,plateAuto:d.plateAuto===true});
 
     const browser=await hyper.puppeteer.launch({executablePath:browserPath,headless:isShell(browserPath)?'shell':true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--hide-scrollbars','--mute-audio']});
     try{
@@ -191,7 +191,7 @@ async function hyperVideo(hyper){
       if(bad.length){
         for(const x of bad)delete html[x.i-1];
         emit('compose',{code:'FALLBACK',detail:bad.map(x=>'第'+x.i+'幕 '+x.issues[0]).join('；').slice(0,140)});
-        await writeProject(proj,d,{cover,plate,logo,html});
+        await writeProject(proj,d,{cover,plate,logo,html,plateAuto:d.plateAuto===true});
         res=await check();
       }
       const warn=res.filter(x=>x.issues.length);

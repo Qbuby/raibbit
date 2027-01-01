@@ -442,7 +442,7 @@
     if (!el) return;
     const id = el.dataset.a;
     if(/^del[0-9]+$/.test(id))useReference=false;
-    const ours = /^(pay|login|acct|logout|auth|new$|sample$|clear$|start$|rdhere$|wbh[01]$|wb|vareview:)/.test(id);
+    const ours = /^(pay|login|acct|logout|auth|new$|sample$|clear$|start$|rdhere$|wbh[01]$|wb|vareview:|assets$|upload$|del[0-9]+$)/.test(id);
     if (!ours) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
     try {
@@ -469,6 +469,7 @@
       else if (id.startsWith("wbdelproj:")) await delProject(id.slice(10));
       else if(/^wb(Use|Logo|Person|Style):/.test(id)){
         const key=id.split(':')[1],blob=await fetchFile('/images/'+key),img=await localImage(blob);
+        img.savedId=key;
         if(id.startsWith('wbUse:'))homeImg=img;
         else{
           const role=id.startsWith('wbLogo:')?0:id.startsWith('wbPerson:')?2:3;
@@ -478,6 +479,9 @@
         go('home');
       }
       else if (id === "wbupload") wb$("wbPick")?.click();
+      else if (id === "upload") wb$("wbPick")?.click();
+      else if (id === "assets") go("assets");
+      else if (/^del[0-9]+$/.test(id)) { const gone = ref.splice(+id.slice(3), 1)[0]; if (gone?.url) URL.revokeObjectURL(gone.url); go("assets"); }
       else if (id === "wbcloseframe") await closeStudioFrame();
       else if (id === "wbopenlogs") openLogs();
       else if (id === "wbsamplegen") {
@@ -514,8 +518,16 @@
       if (!f) return;
       try {
         if(!requireLogin())return;
-        await storeImages({draft:{},images:{bg:await localImage(f)}});
-        toast("素材已上传"); await loadAssets(); go("assets");
+        const img=await localImage(f);
+        const url=URL.createObjectURL(f);
+        const holder={draft:{},images:{bg:img}};
+        await storeImages(holder);
+        img.savedId=holder.draft.bg;
+        await loadAssets();
+        const role=!ref.some(x=>x.role===0)?0:!ref.some(x=>x.role===1)?1:3;
+        ref.push({img,url,name:f.name,role});
+        if(role===1)homeImg=null;
+        go("assets");
       } catch (err) { toast(err.message || "上传失败"); }
     }
   });
@@ -558,6 +570,7 @@
     for(const key of ['bg','logo','reference']){
       const img=w.images[key];
       if(!img||w.draft[key])continue;
+      if(img.savedId){w.draft[key]=img.savedId;continue}
       const c=document.createElement('canvas'),k=Math.min(1,2560/Math.max(img.width,img.height));
       c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
       c.getContext('2d').drawImage(img,0,0,c.width,c.height);
@@ -784,7 +797,7 @@
   });
   document.addEventListener('change',async e=>{
     const x=e.target;
-    if(x.dataset.ref!=null)useReference=false;
+    if(x.dataset.ref!=null){useReference=false;if(+x.value===1&&homeImg)homeImg=null;go("assets");return}
     if(x.id==='fxSeek')return refreshFilm();
     if(!['fxFile','fxHomeFile'].includes(x.id)||!x.files[0])return;
     try{

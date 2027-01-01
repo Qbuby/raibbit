@@ -40,7 +40,7 @@ if(cover){
   if(logo){
     const canvas=createCanvas(1080,1920),c=canvas.getContext('2d');
     c.drawImage(cover.img,0,0);
-    const scale=Math.min(210/logo.width,94/logo.height);
+    const scale=Math.min(230/logo.width,150/logo.height);
     c.drawImage(logo,52,54,logo.width*scale,logo.height*scale);
     bytes=await canvas.encode('png');
   }

@@ -145,7 +145,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
           r=videoAccess.reserve(u,w);
           check(r.kind!=='payment_required','请解锁更多作品或返修首条',402);
           const coverFile=d.coverVersion===d.version?join(base,id+'.'+d.version+'.cover.png'):'';
-          await put(input,{...d.draft,coverFile:coverFile&&await stat(coverFile).catch(()=>null)?coverFile:''});
+          await put(input,{...d.draft,coverFile:coverFile&&await stat(coverFile).catch(()=>null)?coverFile:'',plateAuto:!!makePlate&&d.draft.bg===makePlate});
           await encode([base,input,tmp],job,(stage,values)=>report(stage,values));
           await rename(tmp,dest);
           report('video',{code:'OK'});

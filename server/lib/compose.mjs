@@ -104,9 +104,13 @@ const CSS=`
   .d1{--d:.25}.d2{--d:.45}.d3{--d:.65}.d4{--d:.85}.d5{--d:1.05}.d6{--d:1.25}.d7{--d:1.45}.d8{--d:1.65}
   .sans{font-family:"BB Sans",sans-serif}
   .page{position:absolute;inset:0;background:radial-gradient(1200px 700px at 50% 8%,#fffdf4 0%,rgba(255,253,244,0) 60%),repeating-linear-gradient(0deg,rgba(19,62,53,.016) 0 1px,transparent 1px 3px),#f7f2e6}
+  .page-photo{position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover;object-position:center}
+  .page-veil{position:absolute;inset:0;background:linear-gradient(180deg,rgba(247,242,230,.14),rgba(247,242,230,.04) 30%,rgba(247,242,230,.10) 70%,rgba(247,242,230,.24))}
+  .plate{--p:clamp(0,calc((var(--t,0) - .3) / .45),1);opacity:var(--p)}
   .frame{position:absolute;inset:22px;border:3px solid #133e35}
   .frame:after{content:"";position:absolute;inset:7px;border:1px solid #133e35}
   .corner{position:absolute;width:34px;height:34px;border:3px solid #133e35;background:#f7f2e6}
+  .own{opacity:0}
   .c1{left:15px;top:15px;border-right:0;border-bottom:0}.c2{right:15px;top:15px;border-left:0;border-bottom:0}
   .c3{left:15px;bottom:15px;border-right:0;border-top:0}.c4{right:15px;bottom:15px;border-left:0;border-top:0}
   .logo{position:absolute;left:64px;top:44px;width:172px;height:140px;object-fit:contain}
@@ -389,10 +393,10 @@ function layout(s,art=false){
   const v=s.visual||'';
   if(v==='stats'&&s.stats?.length){
     const tiles=`<div class="tiles">${s.stats.map(statHTML).join('')}</div>`;
-    if(s.diagram)return diagramHTML(s.diagram,{art})+`<div class="panel pane-r">${s.stats.map(statHTML).join('')}</div>`;
+    if(s.diagram)return diagramHTML(s.diagram)+`<div class="panel pane-r">${s.stats.map(statHTML).join('')}</div>`;
     return tiles;
   }
-  if(v==='diagram'&&s.diagram)return diagramHTML(s.diagram,{full:true,art});
+  if(v==='diagram'&&s.diagram)return diagramHTML(s.diagram,{full:true});
   if(v==='compare'&&s.compare){
     const col=(k,cls)=>`<div class="cmp-col ${cls}"><h4>${esc(s.compare[k].label)}</h4><ul>${s.compare[k].points.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>`;
     return `<div class="cmp">${col('left','rv d3')}<div class="vs rv-o d4">VS</div>${col('right','rv d5')}</div>`;
@@ -460,10 +464,10 @@ function sectionHTML(s,i,n,d,{art=false,frag='',auto=false}={}){
   const head=annotate(s.head,headEntries),bodyHTML=annotate(body,bodyEntries);
   const inner=auto?`<div class="hud-body auto">${sanitize(frag)}</div>`:`<div class="hud-body">${layout(s,art)}</div>`;
   return `<section class="scene clip fade" data-start="${(TIMING.hook-TIMING.x+i*TIMING.sec).toFixed(3)}" data-duration="${sectionDuration}" data-i="${i+1}">
-  <div class="page"></div><div class="frame"></div><div class="corner c1"></div><div class="corner c2"></div><div class="corner c3"></div><div class="corner c4"></div>
-  ${d.__logo?'<img class="logo" src="assets/logo.png">':''}
-  <div class="brand rv d1"><div class="en">AI VISUAL NOTES</div><div class="rule"></div><div class="zh">｜孢子AI</div></div>
-  <div class="head-rule rv d1"></div>
+  <div class="page"></div>${d.__plate?'<img class="page-photo plate" src="assets/plate.png"><div class="page-veil plate"></div>':''}<div class="frame${d.__own?' own':''}"></div><div class="corner c1${d.__own?' own':''}"></div><div class="corner c2${d.__own?' own':''}"></div><div class="corner c3${d.__own?' own':''}"></div><div class="corner c4${d.__own?' own':''}"></div>
+  ${d.__logo?`<img class="logo${d.__own?' own':''}" src="assets/logo.png">`:''}
+  <div class="brand${d.__own?' own':''} rv d1"><div class="en">AI VISUAL NOTES</div><div class="rule"></div><div class="zh">｜孢子AI</div></div>
+  <div class="head-rule${d.__own?' own':''} rv d1"></div>
   <h1 class="title rv d1">${head}</h1>
   <div class="hud rv d2">
     <div class="hud-bar"><span class="role">${role}</span><span class="hud-head">${esc(hudText)}</span><span class="hud-tag sans">${tag} · [0${i+1}/0${n}]</span></div>
@@ -486,8 +490,8 @@ function hookHTML(d,{cover=false}={}){
     ${d.deck?`<div class="hook-bar rv-o d2"></div><div class="hook-deck rv d2">${esc(d.deck)}</div>`:''}
     ${d.__logo?'<img class="hook-logo rv d2" src="assets/logo.png">':''}</section>`;
 }
-export function buildHTML(d,{cover=false,art=false,logo=false,html={}}={}){
-  const doc={...d,__logo:!!logo};
+export function buildHTML(d,{cover=false,art=false,logo=false,html={},plateAuto=false}={}){
+  const doc={...d,__logo:!!logo,__plate:!!art,__own:!!art&&!plateAuto};
   const slides=d.slides,n=slides.length;
   const body=slides.map((s,i)=>{
     const frag=html[i]??'';
@@ -509,12 +513,12 @@ ${hookHTML(doc,{cover})}
 ${body}
 </div><script>${CLIENT}</script></body></html>`;
 }
-export async function writeProject(dir,d,{cover='',plate='',logo='',html={}}={}){
+export async function writeProject(dir,d,{cover='',plate='',logo='',html={},plateAuto=false}={}){
   await mkdir(join(dir,'assets'),{recursive:true});
   if(cover)await copyFile(cover,join(dir,'assets','hook.png'));
   if(plate)await copyFile(plate,join(dir,'assets','plate.png'));
   if(logo)await copyFile(logo,join(dir,'assets','logo.png'));
-  const page=buildHTML(d,{cover:!!cover,art:!!plate,logo:!!logo,html});
+  const page=buildHTML(d,{cover:!!cover,art:!!plate,logo:!!logo,html,plateAuto});
   await writeFile(join(dir,'index.html'),page);
   const n=d.slides.length;
   return {html:page,seconds:seconds(n),frames:Math.round(seconds(n)*TIMING.fps)};
