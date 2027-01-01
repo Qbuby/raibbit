@@ -37,7 +37,7 @@ const users = createUserStore(DATA);
 const tasks = createTaskStore(DATA);
 const references = createReferenceStore(DATA);
 const videoAccess = openVideoAccess(join(DATA, "video-access", "state.json"));
-const sessions = createSessions();
+const sessions = createSessions({ file: join(DATA, "sessions.json"), ttlMs: Number(process.env.RAIBBIT_SESSION_TTL_MS) || undefined });
 
 /* ---------------------------------------------------------------- 鉴权小工具 */
 const httpErr = (status, message, extra) => Object.assign(new Error(message), { status, ...(extra || {}) });

@@ -24,7 +24,8 @@
     let j = {};
     try { j = await r.json(); } catch (e) { /* 非 JSON */ }
     if (!r.ok) {
-      const e = new Error(j.error || ("HTTP " + r.status));
+      const busy = [502, 503, 504].includes(r.status);
+      const e = new Error(busy ? "服务正在更新或繁忙，请稍后重试" : (j.error || ("HTTP " + r.status)));
       Object.assign(e, j, { status: r.status });
       throw e;
     }
@@ -853,6 +854,17 @@
   });
   document.addEventListener('change',async e=>{
     const x=e.target;
+    if(x.dataset.frefrole!=null){const q=quick,i=+x.dataset.frefrole;if(q?.revRefs?.[i])q.revRefs[i].role=+x.value;return}
+    if(x.id==='fastRefFile'){
+      const files=[...(x.files||[])];x.value='';
+      const q=quick;if(!q||!files.length)return;
+      for(const f of files){
+        if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>10485760){toast('请选择 10 MB 内的 PNG / JPG / WebP');continue}
+        try{const img=await localImage(f),url=URL.createObjectURL(f);(q.revRefs||(q.revRefs=[])).push({img,url,name:f.name,role:3})}catch{toast('图片无法解码')}
+      }
+      if(visible(q))showQuick();
+      return;
+    }
     if(x.dataset.ref!=null){useReference=false;if(+x.value===1&&homeImg)homeImg=null;go("assets");return}
     if(x.id==='fxSeek')return refreshFilm();
     if(!['fxFile','fxHomeFile'].includes(x.id)||!x.files[0])return;
@@ -1014,7 +1026,13 @@
         <input class="field" id="redraw" value="${esc(q.coverIssue?q.redraw||'':'')}" aria-label="重绘要求" maxlength="360" placeholder="只改封面，例如：标题改成「新标题」、主体放大、标题分两行">
         ${hasCover?act('切换预览','fastPreview','small'):''}${act(hasCover?'重新生成封面':'补做封面','fastVariant','small')}</div></div>
       ${d.alternatives?.length?'<details><summary>更多发布标题</summary>'+d.alternatives.map((t,i)=>'<p>'+esc(t)+act('复制','fastTitle'+i,'small')+'</p>').join('')+'</details>':''}
-      <div class="reply"><b>哪里想再改改？</b><textarea id="fastText" maxlength="1000" placeholder="比如，只改第二幕，用生活中的例子解释；也可直接补充出处、事实和要强调的重点。">${esc(q.note||'')}</textarea><div class="between wrap"><small>AI 导演 · 保留当前作品</small><button data-a="fastRevise" class="dark" ${q.busy?'disabled':''}>${q.busy?'正在修改…':'修改并生成'}</button></div></div>
+      <div class="reply"><b>哪里想再改改？</b><textarea id="fastText" maxlength="1000" placeholder="比如，只改第二幕，用生活中的例子解释；也可直接补充出处、事实和要强调的重点。">${esc(q.note||'')}</textarea>
+        <div class="revRefs">
+          <div class="row wrap"><button type="button" class="outline small" data-a="fastRefPick">${icon('up')}添加参考物</button>${(q.revRefs||[]).length?`<button type="button" class="small outline" data-a="fastRefClear">清空</button>`:''}<small>可上传参考图、Logo 或底图，点「修改并生成」时一并应用</small></div>
+          ${(q.revRefs||[]).map((r,i)=>`<div class="revRefItem"><img alt="" src="${r.url}"><select data-frefrole="${i}" aria-label="参考物用途">${[['3','参考图（风格）'],['2','人物参考'],['0','Logo'],['1','底图']].map(([v,l])=>`<option value="${v}" ${+r.role===+v?'selected':''}>${l}</option>`).join('')}</select><button type="button" class="small outline" data-a="fastRefDel:${i}">移除</button></div>`).join('')}
+          <input type="file" id="fastRefFile" accept="image/png,image/jpeg,image/webp" multiple hidden>
+        </div>
+        <div class="between wrap"><small>AI 导演 · 保留当前作品</small><button data-a="fastRevise" class="dark" ${q.busy?'disabled':''}>${q.busy?'正在修改…':'修改并生成'}</button></div></div>
       <div id="fastMsg" role="status">${esc(q.message||'')}</div>
       ${d.provenance?.mode==='editorial'?'<small>模型未交付完整脚本，本条采用已审校的专题素材。</small>':''}
       ${d.provenance?.mode==='extract'?'<small>模型未交付完整脚本，本条使用原文摘编。</small>':''}
@@ -1057,22 +1075,40 @@
   }
   async function reviseQuick(q){
     const request=wb$('fastText').value.trim();
-    if(!request)return toast('请写一句修改要求');
+    const refs=(q.revRefs||[]).slice();
+    if(!request&&!refs.length)return toast('请写一句修改要求，或添加参考物');
     if(q.busy)return;
     q.note=request;q.busy=true;
     const btn=wb$('page').querySelector('[data-a=fastRevise]');
-    btn.disabled=true;btn.textContent='正在修改…';
+    if(btn){btn.disabled=true;btn.textContent='正在修改…'}
     try{
       const history=q.history||[],draft=q.draft;
-      const m=/只(?:改|修改|调整|重写)?第?([一二三四1234])幕/.exec(request);
-      const scope=m?(Number(m[1])||' 一二三四'.indexOf(m[1])):0;
-      const r=await api('/direct',{draft,request,scope,history,initial:false});
-      if(!visible(q))return;
-      if(!r.proposal){q.message=r.reply;return}
-      const turns=[...history,{who:'我',text:request},{who:'导演',text:r.reply}].slice(-12);
+      const attachments={};
+      if(refs.length){
+        const holder={draft:{},images:{}};
+        for(const r of refs){
+          if(+r.role===0)holder.images.logo=r.img;
+          else if(+r.role===1)holder.images.bg=r.img;
+          else{holder.images.reference=r.img;holder.draft.referenceRole=+r.role===2?'person':'style'}
+        }
+        await storeImages(holder);
+        Object.assign(attachments,holder.draft);
+      }
+      let r={reply:'',proposal:null};
+      if(request){
+        const m=/只(?:改|修改|调整|重写)?第?([一二三四1234])幕/.exec(request);
+        const scope=m?(Number(m[1])||' 一二三四'.indexOf(m[1])):0;
+        r=await api('/direct',{draft,request,scope,history,initial:false});
+        if(!visible(q))return;
+      }
+      if(!r.proposal&&!Object.keys(attachments).length){q.message=r.reply;return}
+      const next=structuredClone(r.proposal||draft);
+      Object.assign(next,attachments);
+      const turns=[...history,{who:'我',text:request||'（上传参考物）'},{who:'导演',text:r.reply||'已应用参考物'}].slice(-12);
       const path='/works/'+q.id;
-      const saved=await api(path,{version:q.version,draft:r.proposal,history:turns},'PUT');
-      Object.assign(q,saved,{history:turns,draft:r.proposal,note:'',message:r.reply});
+      const saved=await api(path,{version:q.version,draft:next,history:turns},'PUT');
+      Object.assign(q,saved,{history:turns,draft:next,note:'',message:r.reply||'已应用参考物，正在重新生成',revRefs:[]});
+      for(const x of refs)try{URL.revokeObjectURL(x.url)}catch{}
       const job=await api(path+'/render',{version:q.version});
       Object.assign(q,job);
     }catch(e){q.message=e.message;q.error=e.message}
@@ -1086,6 +1122,9 @@
     if(!q||q.busy)return;
     if(wb$('fastText'))q.note=wb$('fastText').value;
     try{
+      if(k==='fastRefPick')return wb$('fastRefFile')?.click();
+      if(k==='fastRefClear'){for(const r of q.revRefs||[])try{URL.revokeObjectURL(r.url)}catch{};q.revRefs=[];return showQuick()}
+      if(k.startsWith('fastRefDel:')){const i=Number(k.slice(11));const gone=(q.revRefs||[]).splice(i,1)[0];if(gone)try{URL.revokeObjectURL(gone.url)}catch{};return showQuick()}
       if(k==='fastEdit')return enter(q.draft,{coverIssue:q.coverIssue,coverVersion:q.coverVersion,coverRevision:q.coverRevision,id:q.id,version:q.version,history:q.history||[],delivered:q.delivered},q.images);
       if(k==='fastDownload')return save(await fetchFile('/works/'+q.id+'/movie'),'孢子AI.mp4');
       const path='/works/'+q.id,canvas=wb$('fastPoster');
@@ -1169,6 +1208,12 @@
   .fastStage .screen span{color:#bddcd1;position:absolute;bottom:10%;font:500 11px sans-serif;letter-spacing:2px}
   .fastStage .reply{margin:26px 0 12px;border:1px solid #dbe0da;padding:16px;background:#fff;border-radius:18px}
   .fastStage textarea{width:100%;line-height:1.6;border:none;padding:12px 0;resize:vertical;min-height:80px}
+  .fastStage .revRefs{margin:8px 0 4px;display:flex;flex-direction:column;gap:8px}
+  .fastStage .revRefs .row{margin-top:0;gap:8px;align-items:center}
+  .fastStage .revRefs small{color:#586961;font-size:12px}
+  .revRefItem{display:flex;align-items:center;gap:10px;background:#f4f7f4;border-radius:10px;padding:6px 8px}
+  .revRefItem img{width:54px;height:54px;object-fit:cover;border-radius:6px;display:block}
+  .revRefItem select{padding:6px 8px;border:1px solid #d9e0da;border-radius:8px;background:#fcfdfa;font-size:13px}
   .fastStage .row{margin-top:22px;gap:9px}.fastStage p,.fastStage details{margin:18px 0 10px;overflow-wrap:anywhere}
   .fastStage details{color:#526059;font-size:14px}.fastStage summary{cursor:pointer}.fastStage a{color:#186753}
   .fastStage .timeline{display:flex;gap:9px;margin:32px 0 17px;font-size:13px}.timeline span{flex:1;color:#8e988f;border-top:4px solid #e2e5e0;padding-top:10px}.timeline span.running{color:#166651;border-color:#16715a}

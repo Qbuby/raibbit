@@ -141,8 +141,8 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
           validate(d.draft);
           job.phase='cover';
           const makePlate=!coverOnly&&d.output!=='cover'&&d.seed?.aiPlate&&d.draft.aiPlate!==false&&!d.draft.bg?'img_'+rand():'';
-          const art={...d.draft,output:coverOnly?'cover':d.output||'video',reference:d.seed?.reference||'',referenceRole:d.seed?.referenceRole,
-            artDirection:d.seed?.artDirection||'',makePlate,redraw};
+          const art={...d.draft,output:coverOnly?'cover':d.output||'video',reference:d.draft.reference||d.seed?.reference||'',referenceRole:d.draft.referenceRole||d.seed?.referenceRole||'style',
+            artDirection:d.seed?.artDirection||d.draft.artDirection||'',makePlate,redraw};
           const fingerprint=createHash('sha256').update(JSON.stringify([coverBrief(art),art.reference,art.logo])).digest('hex');
           const oldVersion=d.coverVersion??(d.printVersion||0);
           const reuse=!coverOnly&&oldVersion&&fingerprint===d.artFingerprint&&d.coverMode==='MINIMAX'&&
@@ -351,10 +351,11 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
         const {draft,history}=payload;
         if(d.seed&&draft){
           draft.provenance=d.draft.provenance;
-          draft.references=d.draft.references;
+          // A revision may add new 作者补充 references; keep them instead of reverting to the old list.
+          if(!Array.isArray(draft.references)||!draft.references.length)draft.references=d.draft.references;
           for(const s of Array.isArray(draft.slides)?draft.slides:[]){
-            if(!s||!d.draft.references)continue;
-            const ref=d.draft.references.find(r=>s.quote&&r.text.includes(s.quote));
+            if(!s||!Array.isArray(draft.references))continue;
+            const ref=draft.references.find(r=>s.quote&&r.text.includes(s.quote));
             s.refId=ref?.id;s.credit=ref?.name||'手动编辑';
           }
         }
