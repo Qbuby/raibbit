@@ -1023,7 +1023,7 @@
         <div class="fill"><b>${hasCover?'封面 · 1080 × 1920':'封面待生成'}</b><br>
         <small>${hasCover?(q.coverMode==='MINIMAX'?esc(q.coverModel)+' · 发布前请核对图中文字':'旧版封面，可用 MiniMax 重绘'):''}</small>
         ${q.coverIssue?'<p role="alert">'+(hasCover?'重绘未完成，已保留原图。':'')+esc(q.coverIssue)+'</p>':''}
-        <input class="field" id="redraw" value="${esc(q.coverIssue?q.redraw||'':'')}" aria-label="重绘要求" maxlength="360" placeholder="只改封面，例如：标题改成「新标题」、主体放大、标题分两行">
+        <input class="field" id="redraw" value="${esc(q.coverIssue?q.redraw||'':'')}" aria-label="重绘要求" maxlength="360" placeholder="只改封面，例如：标题改成「新标题」、要有科技感、主体放大">
         ${hasCover?act('切换预览','fastPreview','small'):''}${act(hasCover?'重新生成封面':'补做封面','fastVariant','small')}</div></div>
       ${d.alternatives?.length?'<details><summary>更多发布标题</summary>'+d.alternatives.map((t,i)=>'<p>'+esc(t)+act('复制','fastTitle'+i,'small')+'</p>').join('')+'</details>':''}
       <div class="reply"><b>哪里想再改改？</b><textarea id="fastText" maxlength="1000" placeholder="比如，只改第二幕，用生活中的例子解释；也可直接补充出处、事实和要强调的重点。">${esc(q.note||'')}</textarea>

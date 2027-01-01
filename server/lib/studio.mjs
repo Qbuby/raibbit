@@ -142,7 +142,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
           job.phase='cover';
           const makePlate=!coverOnly&&d.output!=='cover'&&d.seed?.aiPlate&&d.draft.aiPlate!==false&&!d.draft.bg?'img_'+rand():'';
           const art={...d.draft,output:coverOnly?'cover':d.output||'video',reference:d.draft.reference||d.seed?.reference||'',referenceRole:d.draft.referenceRole||d.seed?.referenceRole||'style',
-            artDirection:d.seed?.artDirection||d.draft.artDirection||'',makePlate,redraw};
+            artDirection:d.draft.artDirection||d.seed?.artDirection||'',makePlate,redraw};
           const fingerprint=createHash('sha256').update(JSON.stringify([coverBrief(art),art.reference,art.logo])).digest('hex');
           const oldVersion=d.coverVersion??(d.printVersion||0);
           const reuse=!coverOnly&&oldVersion&&fingerprint===d.artFingerprint&&d.coverMode==='MINIMAX'&&
