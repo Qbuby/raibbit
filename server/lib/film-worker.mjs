@@ -13,6 +13,7 @@ import {join,dirname} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import os from 'node:os';
 import {writeProject,seconds,sectionStart,TIMING} from './compose.mjs';
+import {stripBackdrop} from './logo.mjs';
 import {writeVisuals,cleanFragment} from './visuals.mjs';
 import '../../src/film.js';
 
@@ -30,9 +31,15 @@ function registerFont(){
   else if(!GlobalFonts.families.some(x=>/CJK|PingFang|YaHei/.test(x.family)))throw Error('Missing CJK font');
 }
 async function legacyAsset(id){return id?loadImage(readFileSync(join(base,id+'.png'))):null}
+// The page logo gets the same backdrop removal as the cover logo, so it never shows as a box.
+async function cutLogo(path){
+  const cut=stripBackdrop(await loadImage(readFileSync(path)));
+  const png=await cut.canvas.encode('png');
+  return {png,image:await loadImage(png)};
+}
 async function legacyVideo(){
   registerFont();
-  const bg=await legacyAsset(d.bg),logo=await legacyAsset(d.logo);
+  const bg=await legacyAsset(d.bg),logo=d.logo?(await cutLogo(join(base,d.logo+'.png'))).image:null;
   const canvas=createCanvas(1080,1920),sec=d.slides.length*3,fps=30;
   const audio=d.sound?['-f','lavfi','-i','aevalsrc=0.048*sin(2*PI*440*t)*exp(-5*mod(t\\,3))+0.019*sin(2*PI*660*t)*exp(-3*mod(t\\,3)):s=48000:d='+sec,'-c:a','aac','-b:a','128k']:[];
   const ff=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','rawvideo','-pix_fmt','rgba','-s','1080x1920','-r','30','-i','pipe:0',...audio,'-c:v','libx264','-preset','veryfast','-crf','17','-pix_fmt','yuv420p','-threads','3','-movflags','+faststart',out],{stdio:['pipe','ignore','inherit']});
@@ -53,7 +60,7 @@ async function legacyVideo(){
 }
 async function legacyPages(){
   registerFont();
-  const bg=await legacyAsset(d.bg),logo=await legacyAsset(d.logo),cv=createCanvas(1080,1920);
+  const bg=await legacyAsset(d.bg),logo=d.logo?(await cutLogo(join(base,d.logo+'.png'))).image:null,cv=createCanvas(1080,1920);
   for(let i=0;i<d.slides.length;i++){
     BitFilm.draw(cv,d,3*i+2.55,bg,logo);
     await savePng(out+'.page'+(i+1)+'.png',await cv.encode('png'));
@@ -157,7 +164,8 @@ async function hyperVideo(hyper){
     const file=id=>/^img_[a-f0-9]{24}$/.test(id||'')?join(base,id+'.png'):'';
     const cover=d.coverFile&&existsSync(d.coverFile)?d.coverFile:'';
     const plate=file(d.bg)&&existsSync(file(d.bg))?file(d.bg):'';
-    const logo=file(d.logo)&&existsSync(file(d.logo))?file(d.logo):'';
+    let logo=file(d.logo)&&existsSync(file(d.logo))?file(d.logo):'';
+    if(logo){await writeFile(join(proj,'logo.png'),(await cutLogo(logo)).png);logo=join(proj,'logo.png')}
     const ok=s=>s&&typeof s.body==='string'&&s.body.length>=70&&s.visual!=='quote';
     let html={};
     if(d.visualHtml&&typeof d.visualHtml==='object'){

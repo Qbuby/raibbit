@@ -7,6 +7,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 import {coverBrief,plateBrief,generateImage,imageErrors} from './minimax-image.mjs';
+import {stripBackdrop,pickCorner} from './logo.mjs';
 import '../../src/film.js';
 const [base,input,prefix]=process.argv.slice(2);
 const d=JSON.parse(await readFile(input,'utf8'));
@@ -32,7 +33,14 @@ if(d.makePlate){
   const plate=await generate('plate',plateBrief(d));
   if(plate){await save(join(base,d.makePlate+'.png'),plate.bytes);d.bg=d.makePlate}
 }
-const logo=d.logo?await loadImage(await asset(d.logo)):null;
+// The mark is cut out of its backdrop and given a soft shadow so it sits inside the picture
+// instead of on it. It goes to the calmest corner, away from wherever the headline landed.
+let logo=null,logoMode='none';
+if(d.logo){
+  const raw=await loadImage(await asset(d.logo));
+  const cut=stripBackdrop(raw);
+  logo=cut.canvas;logoMode=cut.mode;
+}
 if(d.reuse)result.cover={code:'REUSED'};
 const cover=d.reuse?null:await generate('cover',coverBrief(d,d.redraw),d.reference);
 if(cover){
@@ -40,8 +48,14 @@ if(cover){
   if(logo){
     const canvas=createCanvas(1080,1920),c=canvas.getContext('2d');
     c.drawImage(cover.img,0,0);
-    const scale=Math.min(230/logo.width,150/logo.height);
-    c.drawImage(logo,52,54,logo.width*scale,logo.height*scale);
+    const scale=Math.min(260/logo.width,170/logo.height),lw=logo.width*scale,lh=logo.height*scale;
+    const corner=pickCorner(cover.img),m=56;
+    const x=corner.includes('r')?1080-m-lw:m,y=corner.includes('b')?1920-m-lh:m;
+    c.save();
+    c.shadowColor='rgba(0,0,0,.45)';c.shadowBlur=18;c.shadowOffsetY=6;
+    c.drawImage(logo,x,y,lw,lh);
+    c.restore();
+    result.logo={code:'OVERLAY',backdrop:logoMode,corner,w:Math.round(lw),h:Math.round(lh)};
     bytes=await canvas.encode('png');
   }
   await save(prefix+'.cover.png',bytes);
