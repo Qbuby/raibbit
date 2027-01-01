@@ -1,6 +1,7 @@
 /* 孢子AI 新版工作台：原型界面 + 真实后端接入 */
 (() => {
   const LS_TOKEN = "raibbit_auth_token";
+  const RADAR_ENABLED = false; // 爆料雷达暂时隐藏（代码保留，改回 true 即恢复）
   const wb$ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmtTime = (s) => { const d = new Date(s); if (!s || isNaN(d.getTime())) return String(s || "").slice(0, 16).replace("T", " "); const p = (n) => String(n).padStart(2, "0"); return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes()); };
@@ -269,7 +270,7 @@
 
   /* ---------------------------------------------------------------- 视图 */
   const renderNav = function () {
-    const items = [["home", "home"], ["tasks", "news"], ["batch", "batch"], ["works", "folder"], ["assets", "photo"], ...(user && user.role === "admin" ? [["admin", "folder"]] : [])];
+    const items = [["home", "home"], ...(RADAR_ENABLED ? [["tasks", "news"]] : []), ["batch", "batch"], ["works", "folder"], ["assets", "photo"], ...(user && user.role === "admin" ? [["admin", "folder"]] : [])];
     wb$("nav").innerHTML = `<div class="logo"><img class="wb-mark" alt="" src="{{MARK_DARK}}"><span>孢子AI</span></div>` +
       act("新建作品", "new", "primary new", "plus") +
       items.map(([id, ic], i) => (i === 2 ? '<hr class="navsep">' : '') + act(names[id], id, page === id ? "active" : "", ic)).join("") +
@@ -292,6 +293,7 @@
     if(k==='editor'&&mode===0)return openGeneration(sample);
     if(k==='film'&&!work)k='home';
     if(k==='admin'&&(!user||user.role!=='admin')){toast('仅管理员可进入管理后台');k='home'}
+    if(!RADAR_ENABLED&&k==='tasks')k='home';
     pause(); page = k;
     renderNav(); renderTop();
     renderPage();
@@ -315,7 +317,7 @@
       <div class="box compose"><div class="tabs">${modes.map((v, i) => act(v, "mode" + i, mode === i ? "on" : "", ["play", "news", "photo"][i])).join("")}</div>
       <textarea id="brief" aria-label="选题或原文" placeholder="输入选题和要求，或直接粘贴原文。例如，为什么同一条队，换到旁边就慢了？">${E(brief)}</textarea>
       ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材</div>` : ""}
-      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select>`:''}${act('爆料雷达','rdhere','small','news')}</div>${act(isSample?["预览样片","预览图文","预览封面"][mode]:labels[mode],"start","primary","next")}</div>
+      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select>`:''}${RADAR_ENABLED?act('爆料雷达','rdhere','small','news'):''}</div>${act(isSample?["预览样片","预览图文","预览封面"][mode]:labels[mode],"start","primary","next")}</div>
       <small>封面由 MiniMax 根据标题和分镜要点生成</small>${searchControl()}<details class="extras"><summary>更多选项</summary><input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求" value="${esc(direction)}">
       <input class="field" id="artDirection" maxlength="360" aria-label="封面风格" value="${esc(artDirection)}" placeholder="封面风格，例如，微距摄影，暖色逆光">
       ${mode===2?'':'<label><input id="aiPlate" type="checkbox" '+(aiPlate?'checked':'')+'> 没有底图时，用 MiniMax 另生成一张无字底图</label><br>'}
@@ -513,10 +515,10 @@
       else if (id === "sample") { linkedBrief = null; brief = sample; go("home"); }
       else if (id === "clear") { linkedBrief = null; brief = ""; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
       else if (id === "start") await handleStart();
-      else if (id === "rdhere") go("tasks");
+      else if (id === "rdhere") { if (RADAR_ENABLED) go("tasks"); }
       else if (id === "wbh0") { hallTabReal = 0; go("tasks"); }
       else if (id === "wbh1") { hallTabReal = 1; go("tasks"); }
-      else if (id === "wbradar") { if (!(user && (access?.plan === "unlimited" || user.role === "admin"))) return toast("解锁后可用爆款雷达"); openStudioFrame("/classic?embed=1&view=radar"); }
+      else if (id === "wbradar") { if (!RADAR_ENABLED) return toast("爆款雷达暂未开放"); if (!(user && (access?.plan === "unlimited" || user.role === "admin"))) return toast("解锁后可用爆款雷达"); openStudioFrame("/classic?embed=1&view=radar"); }
       else if (id.startsWith("wbclaim:")) await claimTask(id.slice(8));
       else if (id.startsWith("wbgen:")) await genTask(id.slice(6));
       else if (id.startsWith("wbopenproj:")) await openProject(id.slice(11));

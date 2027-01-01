@@ -6,7 +6,7 @@
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const LS_TOKEN = "raibbit_auth_token";
+  const RADAR_ENABLED = false; // 爆料雷达暂时隐藏；改回 true 恢复入口
 
   const state = {
     token: "", user: null,
@@ -98,7 +98,7 @@
   /* ---------------------------------------------------------------- 顶栏：积分 + 勋章 + 层级 */
   function renderAccount() {
     const u = state.user;
-    const canRadar = Boolean(u && (u.role === "admin" || state.access?.plan === "unlimited"));
+    const canRadar = RADAR_ENABLED && Boolean(u && (u.role === "admin" || state.access?.plan === "unlimited"));
     $("radarEntry").hidden = !canRadar;
     const box = $("acctBox"), login = $("acctLogin");
     if (!box || !login) return;
@@ -978,7 +978,7 @@
     toast,
     user: () => state.user,
     isAdmin: () => Boolean(state.user && state.user.role === "admin"),
-    canRadar: () => Boolean(state.user && (state.user.role === "admin" || state.access?.plan === "unlimited")),
+    canRadar: () => RADAR_ENABLED && Boolean(state.user && (state.user.role === "admin" || state.access?.plan === "unlimited")),
     renderLevel,
     /** 当前任务：优先用详情面板里那份完整的，否则回列表里找 */
     currentTask: () => (state.current && state.current.id === state.currentTaskId ? state.current : null)
