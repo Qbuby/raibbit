@@ -55,7 +55,10 @@ export function coverBrief(d,revision=''){
   ].filter(Boolean).join('\n');
 }
 export function plateBrief(d){
-  return '为中文知识视频生成一张9:16竖版无字背景底板。题材为'+JSON.stringify(d.title)+'。中间约八成区域平整、低反差，供后续字幕与代码动画排版。上下边缘少量题材相关的精细插画，禁止出现文字、Logo、数字、外框和水印。'+(d.tone==='night'?'深青色夜间纸纹。':'暖白色柔和纸纹。');
+  return '为中文知识视频生成一张9:16竖版无字背景底板。题材为'+JSON.stringify(d.title||'通用科普')+'。中间约八成区域平整、低反差，供后续字幕与代码动画排版。上下边缘少量题材相关的精细插画，禁止出现文字、Logo、数字、外框和水印。'+(d.tone==='night'?'深青色夜间纸纹。':'暖白色柔和纸纹。')+(d.artDirection?'视觉风格 '+JSON.stringify(String(d.artDirection).slice(0,240)):'');
+}
+export function logoBrief(d){
+  return '设计一枚简洁、可商用、适合叠加在中文知识短视频封面角落的品牌标识（Logo），方形透明或纯白底构图，主体居中并留出四周安全边距。品牌名 '+JSON.stringify(d.brand||'孢子AI')+'。只画一个醒目的图形标志（可含简短品牌字，不超过4个字），线条干净，缩到 150×150 像素仍清晰可辨。禁止人物照片、复杂场景、边框、水印、多余文字和任何解释性句子。背景纯白或纯色，便于一键抠底。'+(d.artDirection?'风格偏好 '+JSON.stringify(String(d.artDirection).slice(0,240)):'');
 }
 function classify(status,code){
   const n=Number(code);

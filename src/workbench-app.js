@@ -14,6 +14,7 @@
   let realTasks = [], taskTotal = 0, taskFilter = { topic: "", q: "" };
   let realProjects = [], realAssets = [];
   let hallTabReal = 0;
+  let wbGenKind = "bg";
   let authMode = "login";
   let wbTaskTimer = null;
   let wbOrders = [];
@@ -361,7 +362,12 @@
     });
     const mine = ref.map((r, i) => `<div class="item"><img class="thumb" alt="" src="${r.url}"><div class="fill">${E(r.name)}</div><select data-ref="${i}" aria-label="素材用途">${["Logo 原样叠加", "底图", "人物参考", "风格参考"].map((x, j) => `<option ${j === r.role ? "selected" : ""} value="${j}">${x}</option>`).join("")}</select>${act("移除", "del" + i, "outline")}</div>`).join("");
     return `<h1>为画面准备素材</h1><p class="muted mb">Logo 按原图叠加；素材上传后保存在服务端，可在作品中使用。</p>
-      <section class="box"><div class="between wrap"><h2>素材库</h2>${act("上传图片", "wbupload", "primary", "up")}</div>${lib || `<div class="fold">还没有服务端素材。上传 PNG / JPG / WebP 图片后会出现在这里。</div>`}</section>
+      <section class="box"><div class="between wrap"><h2>素材库</h2><div class="row wrap">${act("生成底图","wbGenBg","outline small","photo")}${act("生成 Logo","wbGenLogo","outline small","plus")}${act("上传图片", "wbupload", "primary", "up")}</div></div>
+        <div id="wbGenBox" class="fold" style="display:none;margin-bottom:10px">
+          <b id="wbGenTitle">生成素材</b><input class="field" id="wbGenBrief" maxlength="240" placeholder="底图题材或 Logo 风格要求，例如：深蓝科技感 / 线稿蘑菇图标" style="margin-top:8px">
+          <div class="row wrap" style="margin-top:8px"><button type="button" class="dark small" data-a="wbGenSubmit">${icon('next')}开始生成</button><small id="wbGenMsg">生成后自动存入素材库，可直接设成底图或 Logo</small></div>
+        </div>
+        ${lib || `<div class="fold">还没有服务端素材。上传 PNG / JPG / WebP 图片，或点上方「生成底图 / 生成 Logo」。</div>`}</section>
       <section class="box" style="margin-top:18px"><div class="between wrap"><h2>本次创作（底图和 Logo 会写入视频）</h2>${act("添加本地图片", "upload", "outline", "up")}</div>${mine || `<div class="fold">未添加本地素材。样片可直接用代码图形预览。</div>`}</section>`;
   };
   hall = function () {
@@ -532,6 +538,34 @@
       }
       else if (id === "wbupload") wb$("wbPick")?.click();
       else if (id === "upload") wb$("wbPick")?.click();
+      else if (id === "wbGenBg" || id === "wbGenLogo") {
+        const kind = id === "wbGenBg" ? "bg" : "logo";
+        if(!requireLogin())return;
+        const box=wb$("wbGenBox");if(box)box.style.display="";
+        const t=wb$("wbGenTitle"),m=wb$("wbGenMsg"),f=wb$("wbGenBrief");
+        if(t)t.textContent=kind==="bg"?"生成底图（9∶16 无字背景）":"生成 Logo（自动抠底）";
+        if(m)m.textContent=kind==="bg"?"填写画面题材与视觉风格，生成后自动存进素材库":"填写品牌名或风格要求（可留空），生成后自动抠底并存进素材库";
+        if(f){f.value=kind==="bg"?(brief||"").slice(0,120).trim():"";f.placeholder=kind==="bg"?"例如：深蓝科技感、暖白纸纹、科普图解":"例如：线稿蘑菇、 spore 极简图标"}
+        wbGenKind=kind;
+      }
+      else if (id === "wbGenSubmit") {
+        if(!requireLogin())return;
+        const msg=wb$("wbGenMsg"),btn=wb$("page").querySelector('[data-a="wbGenSubmit"]');
+        if(msg)msg.textContent="正在生成，请稍候…";if(btn)btn.disabled=true;
+        try{
+          const r=await api('/images/generate',{kind:wbGenKind,brief:wb$("wbGenBrief")?.value||""});
+          await loadAssets();
+          const blob=await fetchFile('/images/'+r.id),img=await localImage(blob);
+          img.savedId=r.id;
+          const role=wbGenKind==="logo"?0:1;
+          ref.push({img,url:URL.createObjectURL(blob),name:wbGenKind==="logo"?"AI 生成 Logo":"AI 生成底图",role});
+          if(role===1)homeImg=img;
+          go("assets");
+          toast(wbGenKind==="logo"?"Logo 已生成并加入本次创作":"底图已生成并设为当前底图");
+        }catch(e){if(e.status===402)return openPayment();if(msg)msg.textContent=e.message||"生成失败";toast(e.message||"生成失败")}
+        finally{if(btn)btn.disabled=false}
+        return;
+      }
       else if (id === "assets") go("assets");
       else if (/^del[0-9]+$/.test(id)) { const gone = ref.splice(+id.slice(3), 1)[0]; if (gone?.url) URL.revokeObjectURL(gone.url); go("assets"); }
       else if (id === "wbcloseframe") await closeStudioFrame();

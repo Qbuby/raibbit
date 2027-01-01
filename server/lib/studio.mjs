@@ -1,5 +1,6 @@
 import {promisify} from 'node:util';
-import {imageErrors,coverBrief} from './minimax-image.mjs';
+import {imageErrors,coverBrief,plateBrief,logoBrief,generateImage} from './minimax-image.mjs';
+import {stripBackdrop} from './logo.mjs';
 import {plan,angles} from './story.mjs';
 import {copyFile,mkdir,readFile,writeFile,readdir,rename,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -266,6 +267,30 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       check(img?.width&&img?.height,'图片无法解码');
       const cv=createCanvas(img.width,img.height);cv.getContext('2d').drawImage(img,0,0);
       const id='img_'+rand();await writeFile(image(id),await cv.encode('png'));return answer({id},201);
+    }
+    // Generate a reusable background plate or logo directly into the asset library.
+    if(path==='/images/generate'&&method==='POST'){
+      const {kind,brief,style}=await body();
+      check(['bg','logo'].includes(kind),'请选择生成底图或 Logo');
+      check(trial.plan==='unlimited','生成素材需要先解锁',402);
+      const topic=String(brief||'').trim().slice(0,240);
+      check(kind==='logo'||!!topic,'请填写底图题材');
+      const brand=String(style||'').trim().slice(0,24);
+      const {loadImage,createCanvas}=await import('@napi-rs/canvas');
+      let out;
+      try{
+        out=await generateImage({prompt:kind==='logo'?logoBrief({brand:brand||'孢子AI',artDirection:topic}):plateBrief({title:topic,artDirection:brand})});
+      }catch(e){check(false,e.code&&imageErrors[e.code]?imageErrors[e.code]:'图像生成失败',502)}
+      const id='img_'+rand();
+      let bytes=out.bytes;
+      if(kind==='logo'){
+        const cut=stripBackdrop(out.img);
+        const cv=createCanvas(cut.canvas.width,cut.canvas.height);cv.getContext('2d').drawImage(cut.canvas,0,0);
+        bytes=await cv.encode('png');
+      }
+      await writeFile(image(id),bytes);
+      console.log('[bitboth]',JSON.stringify({id,kind,stage:'asset',code:'OK',model:out.model,ms:out.ms}));
+      return answer({id,kind,model:out.model},201);
     }
     const im=path.match(/^\/images\/(img_[a-f0-9]{24})$/);
     if(im&&method==='GET')return sendFile(req,res,image(im[1]),'image/png',null,'private, no-store');
