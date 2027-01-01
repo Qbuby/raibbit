@@ -1,4 +1,4 @@
-// 视频权益存储（孢子AI(bitboth) 新收费规则）：首条免费（含返修）→ 第二条起微信一次支付 ¥9.90 → 后续不限条数。
+// 视频权益存储：首条免费（含返修）→ 微信支付 ¥9.90 → 核款通过后 30 天内不限条数。
 // 与开发包 src/video-access.mjs 同语义，但用 JSON 文件 + 串行写链替代 Node 24 的 node:sqlite（线上是 Node 22）。
 // actor、作品归属和最终产物必须由受信任的服务端记录提供；用户自报、点击、计时、截图都不能授权。
 import { randomBytes } from "node:crypto";
@@ -10,6 +10,7 @@ const CODE_STATUS = {
   ORDER_OWNER: 403, REVIEWER_ONLY: 403, ORDER: 404, ORDER_STATE: 409,
   RECEIPT_MISMATCH: 400, DUPLICATE_RECEIPT: 409
 };
+const MONTH_MS = 30 * 24 * 3600 * 1000;
 function requireOK(ok, code) {
   if (!ok) throw Object.assign(new Error(code), { code, status: CODE_STATUS[code] || 400 });
 }
@@ -38,7 +39,10 @@ export function openVideoAccess(path) {
   const audit = (uid, actor, action, ref) => state.history.push({ uid, actor, action, ref, at: Date.now() });
   const trial = (id) => state.trials[id];
   const pass = (id) => state.passes[id];
-  const paid = (id) => pass(id)?.state === "paid";
+  const paid = (id) => {
+    const p = pass(id);
+    return p?.state === "paid" && (!p.paidAt || Date.now() - p.paidAt < MONTH_MS);
+  };
   const uid = (a) => { requireOK(valid(a?.id), "LOGIN"); return a.id; };
   function owned(a, w) {
     const id = uid(a);
@@ -48,9 +52,10 @@ export function openVideoAccess(path) {
   function info(a) {
     const id = uid(a), t = trial(id), p = pass(id);
     return {
-      plan: p?.state === "paid" ? "unlimited" : "starter",
+      plan: paid(id) ? "unlimited" : "starter",
       trialRoot: t?.root || null,
       trialState: t?.state || "available",
+      paidUntil: p?.paidAt && p.state === "paid" ? p.paidAt + MONTH_MS : null,
       order: p ? { code: p.code, amountFen: p.amount, state: p.state } : null
     };
   }
@@ -91,9 +96,9 @@ export function openVideoAccess(path) {
     checkout(a) {
       const id = uid(a);
       return run(() => {
-        if (!pass(id)) {
+        if (!pass(id) || !paid(id)) {
           const code = "RB" + randomBytes(6).toString("hex").toUpperCase();
-          state.passes[id] = { code, amount: 990, state: "open", receipt: null, reviewer: null, updated: Date.now() };
+          state.passes[id] = { code, amount: 990, state: "open", receipt: null, reviewer: null, paidAt: null, updated: Date.now() };
           audit(id, id, "checkout", code);
         }
         return info(a);
@@ -130,7 +135,7 @@ export function openVideoAccess(path) {
         if (p.state === "paid" && p.receipt === receipt) return info({ id: buyerId });
         requireOK(p.state === "review", "ORDER_STATE");
         requireOK(!state.receipts[receipt], "DUPLICATE_RECEIPT");
-        p.state = "paid"; p.receipt = receipt; p.reviewer = staff; p.updated = Date.now();
+        p.state = "paid"; p.receipt = receipt; p.reviewer = staff; p.paidAt = Date.now(); p.updated = Date.now();
         state.receipts[receipt] = buyerId;
         audit(buyerId, staff, "paid", code);
         return info({ id: buyerId });

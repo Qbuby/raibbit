@@ -684,7 +684,7 @@
       b.disabled = true;
       try {
         await api(`/api/admin/video-access/${encodeURIComponent(code)}/review`, { method: "POST", body: JSON.stringify(body) });
-        toast(decision === "approve" ? "已确认到账，该账号后续视频不限条数" : "已标记为需要补充资料", "ok");
+        toast(decision === "approve" ? "已确认到账，该账号一个月内不限条数生成" : "已标记为需要补充资料", "ok");
         await loadVaOrders();
       } catch (err) {
         if (msg) { msg.className = "as-note mk-warn"; msg.textContent = err.message || "操作失败"; }
@@ -866,7 +866,7 @@
         const r = await api(`/api/video-access/orders/${encodeURIComponent(code)}/reported`, { method: "POST", body: "{}" });
         if (msg) {
           msg.hidden = false; msg.className = "cw-status ok";
-          msg.textContent = "已提交核款申请，等待核款，请勿重复支付。核款通过后刷新页面即可继续制作。";
+          msg.textContent = "已提交核款申请，等待核款，请勿重复支付。核款通过后一个月内不限条数制作。";
         }
         report.textContent = "已提交，等待核款";
         if (window.RaibbitAuth && window.RaibbitAuth.onChange) window.RaibbitAuth.onChange(state.user);
@@ -891,7 +891,7 @@
     catch (e) { toast(e.message || "视频权益校验失败", "err"); return { ok: false, error: e }; }
     if (r.kind === "payment_required") {
       await window.RaibbitAuth.requireVideoPayment();
-      toast("第二条起需微信支付 ¥9.90，核款通过后刷新页面再制作", "info");
+      toast("需微信支付 ¥9.90 开通一个月，核款通过后刷新页面再制作", "info");
       return { ok: false, payment_required: true, rootId: r.rootId };
     }
     if (r.kind === "trial") exportAccess = { rootId: r.rootId, ticket: r.ticket };
@@ -949,14 +949,14 @@
       try { const r = await api("/api/auth/me"); state.user = r.user; }
       catch (e) { state.token = ""; state.user = null; try { localStorage.removeItem(LS_TOKEN); } catch (e2) { /* 忽略 */ } }
     }
-    // 新用户首条免费，第二条起 ¥9.90 一次支付；旧按次入场费已取消
+    // 新用户首条免费，¥9.90 开通一个月内不限条数；旧按次入场费已取消
     document.querySelectorAll('[data-view="video"]').forEach((b) => {
-      b.title = "新用户免费制作 1 条视频（含返修），第二条起微信一次支付 ¥9.90";
+      b.title = "新用户免费制作 1 条视频（含返修），¥9.90 开通一个月内不限条数";
     });
     const gs = $("tkGoStudio");
     if (gs) {
       gs.textContent = "🎬 直接做视频";
-      gs.title = "新用户免费制作 1 条视频（含返修），第二条起微信一次支付 ¥9.90";
+      gs.title = "新用户免费制作 1 条视频（含返修），¥9.90 开通一个月内不限条数";
     }
     await refreshAll();
     // 首次进入自动展示引导；已「不再提示」则不展示，但右侧常驻入口一直在

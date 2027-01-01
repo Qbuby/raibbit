@@ -169,7 +169,7 @@
     }
     try {
       await wbApi(`/api/admin/video-access/${encodeURIComponent(code)}/review`, { method: "POST", body: JSON.stringify(body) });
-      toast(decision === "approve" ? "已确认到账，该账号后续视频不限条数" : "已标记为需要补充资料");
+      toast(decision === "approve" ? "已确认到账，该账号一个月内不限条数生成" : "已标记为需要补充资料");
       if (page === "admin") { await loadAdmin(); if (page === "admin") renderPage(); } else await loadVaOrders();
     } catch (e) { if (msg) msg.textContent = e.message || "操作失败"; }
   }
@@ -222,7 +222,10 @@
   accessLabel = function () {
     if (!user) return "首条免费 · 含返修";
     if (!access) return "视频制作 · 权益";
-    if (access.plan === "unlimited") return "已解锁 · 不限条数";
+    if (access.plan === "unlimited") {
+      const until = access.paidUntil ? fmtDay(access.paidUntil) : "";
+      return `已解锁 · 本月不限条数${until ? '（至 ' + until + '）' : ''}`;
+    }
     const st = access.order && access.order.state;
     if (st === "review" || st === "more_info") return "待核款 · 查看进度";
     if (access.trialState === "used") return "首条可返修 · 解锁更多";
@@ -241,11 +244,12 @@
       }
       const order = access.order;
       if (access.plan === "unlimited") {
-        html += `<h2>已解锁，不限条数</h2><p>该账号已核款开通，后续视频不限制作条数。</p>`;
+        const until = access.paidUntil ? fmtDay(access.paidUntil) : "";
+        html += `<h2>已解锁 · 一个月内不限条数</h2><p>该账号已核款开通，${until ? '有效期至 ' + esc(until) + '，' : ''}一个月内视频不限制作条数。</p>`;
       } else if (order && (order.state === "review" || order.state === "more_info")) {
-        html += `<h2>已提交，等待核款</h2><p>请勿重复支付。核对到账记录后，此账号将不限制作条数。</p><div class="fold">订单号　${esc(order.code)}<br>¥9.90　·　一次付费　·　${order.state === "more_info" ? "需补充资料" : "待核款"}</div><p>你仍可继续返修首条视频。</p>`;
+        html += `<h2>已提交，等待核款</h2><p>请勿重复支付。核对到账记录后，一个月内视频不限制作条数。</p><div class="fold">订单号　${esc(order.code)}<br>¥9.90　·　一个月不限条数　·　${order.state === "more_info" ? "需补充资料" : "待核款"}</div><p>你仍可继续返修首条视频。</p>`;
       } else {
-        html += `<h2>一次付费，后续不限条数</h2><p>${access.trialState === "used" ? "首条视频仍可免费返修。制作更多视频只需支付一次。" : "首条视频免费制作，包含返修。从第二条起只需支付一次。"}</p><div class="price">¥9.90</div><img alt="微信收款二维码" width="218" height="218" src="{{PAY_QR}}"><div class="wxline">微信扫码支付　·　一次付费</div><p>付款时请在<strong>备注</strong>里填写你的账号名：<b>${esc(user.username)}</b>（订单号 ${esc(order.code)}）。支付后点下方按钮提交核款，管理员核实到账后开通。</p><div class="warn">请核对收款方与金额后再付款；提交核款不会直接开通，需管理员手动核实到账。</div><button type="button" class="dark full" data-a="payreport">我已付款，提交核款</button>`;
+        html += `<h2>¥9.90 开通一个月 · 不限条数生成</h2><p>${access.trialState === "used" ? "首条视频仍可免费返修。开通后一个月内不限条数制作视频。" : "首条视频免费制作，包含返修。开通后一个月内不限条数制作视频，到期可再次开通。"}</p><div class="price">¥9.90 / 月</div><img alt="微信收款二维码" width="218" height="218" src="{{PAY_QR}}"><div class="wxline">微信扫码支付　·　一个月内不限条数</div><p>付款时请在<strong>备注</strong>里填写你的账号名：<b>${esc(user.username)}</b>（订单号 ${esc(order.code)}）。支付后点下方按钮提交核款，管理员核实到账后开通。</p><div class="warn">请核对收款方与金额后再付款；提交核款不会直接开通，需管理员手动核实到账。权益自核款到账日起 30 天内有效，到期后需重新开通。</div><button type="button" class="dark full" data-a="payreport">我已付款，提交核款</button>`;
       }
       if (access.trialState === "used" && access.plan !== "unlimited") html += `<button type="button" class="outline full" data-a="payrevise">回到我的作品</button>`;
       html += `<small>核款通过后刷新页面即可继续制作；如已付款请保留付款凭据。</small>`;
@@ -269,11 +273,13 @@
   };
 
   /* ---------------------------------------------------------------- 视图 */
+  const COUNTS = [1, 2, 4, 8, 16, 32];
+  const countOptions = (sel) => COUNTS.map((n) => `<option ${n === sel ? 'selected' : ''} value="${n}">${n} 条</option>`).join("");
   const renderNav = function () {
-    const items = [["home", "home"], ...(RADAR_ENABLED ? [["tasks", "news"]] : []), ["batch", "batch"], ["works", "folder"], ["assets", "photo"], ...(user && user.role === "admin" ? [["admin", "folder"]] : [])];
+    const items = [["home", "home"], ...(RADAR_ENABLED ? [["tasks", "news"]] : []), ["works", "folder"], ["assets", "photo"], ...(user && user.role === "admin" ? [["admin", "folder"]] : [])];
     wb$("nav").innerHTML = `<div class="logo"><img class="wb-mark" alt="" src="{{MARK_DARK}}"><span>孢子AI</span></div>` +
       act("新建作品", "new", "primary new", "plus") +
-      items.map(([id, ic], i) => (i === 2 ? '<hr class="navsep">' : '') + act(names[id], id, page === id ? "active" : "", ic)).join("") +
+      items.map(([id, ic], i) => (i === (RADAR_ENABLED ? 2 : 1) ? '<hr class="navsep">' : '') + act(names[id], id, page === id ? "active" : "", ic)).join("") +
       `<div class="foot">${user ? `已登录：${esc(user.username)}<br>${user.role === "admin" ? "管理员" : "成员"} · ${user.credits} 积分` : "未登录 · 登录后可保存作品与制作视频"}<br><button type="button" class="linkBtn" data-a="${user ? "acct" : "login"}">${user ? "账号 / 退出" : "登录 / 注册"}</button>${user && user.role === "admin" ? ` · <button type="button" class="linkBtn" data-a="wbopenlogs">运行日志</button>` : ""}</div>`;
   };
   const renderTop = function () {
@@ -282,7 +288,7 @@
   function renderPage() {
     if(page==='quick')return showQuick();
     if(page==="film")return refreshFilm();
-    const views = { home, batch: batchPage, assets, editor, works, tasks: hall, admin: adminPage };
+    const views = { home, assets, editor, works, tasks: hall, admin: adminPage };
     wb$("page").innerHTML = views[page]();
     if (page === "editor") { paint(); minis(); setscene(); }
   }
@@ -294,6 +300,7 @@
     if(k==='film'&&!work)k='home';
     if(k==='admin'&&(!user||user.role!=='admin')){toast('仅管理员可进入管理后台');k='home'}
     if(!RADAR_ENABLED&&k==='tasks')k='home';
+    if(k==='batch')k='home';
     pause(); page = k;
     renderNav(); renderTop();
     renderPage();
@@ -311,19 +318,27 @@
     renderPage();if(realProjects.some(p=>p.job))listTimer=setTimeout(()=>refreshList(k),2500);
   }
   home = function () {
+    if (!Array.isArray(batch)) batch = [];
+    for (const row of batch) if (row.id) {
+      const state = realProjects.find(p => p.id === row.id);
+      if (state) { row.status = state.job ? (state.job.phase === 'queued' ? '已排队' : '制作中') : state.delivered === state.version ? '已完成' : state.error ? '失败' : '待重试'; row.note = state.error || '' }
+    }
     const unlocked = access && access.plan === "unlimited";
     const isSample = brief === sample && mode===0;
-    return `<section id="home"><div class="hero"><h1>${['想做一条什么视频？','今天想讲清什么？','这张封面要讲什么？'][mode]}</h1><p>${['从选题到成片，附独立封面和资料出处。','自动排成一组长图，逐页预览和保存。','输入选题，自动提炼标题并排成竖版海报。'][mode]}${unlocked ? "当前账号不限制作条数。" : "首条免费，返修也免费。"}</p>
+    const stale=batch.length&&batchTopic!==String(brief||"").trim();
+    return `<section id="home"><div class="hero"><h1>${['想做一条什么视频？','今天想讲清什么？','这张封面要讲什么？'][mode]}</h1><p>${['从选题到成片，附独立封面和资料出处。','自动排成一组长图，逐页预览和保存。','输入选题，自动提炼标题并排成竖版海报。'][mode]}${unlocked ? "本月已解锁 · 不限条数生成。" : "首条免费，返修也免费。"}</p>
       <div class="box compose"><div class="tabs">${modes.map((v, i) => act(v, "mode" + i, mode === i ? "on" : "", ["play", "news", "photo"][i])).join("")}</div>
       <textarea id="brief" aria-label="选题或原文" placeholder="输入选题和要求，或直接粘贴原文。例如，为什么同一条队，换到旁边就慢了？">${E(brief)}</textarea>
-      ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材</div>` : ""}
-      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select>`:''}${RADAR_ENABLED?act('爆料雷达','rdhere','small','news'):''}</div>${act(isSample?["预览样片","预览图文","预览封面"][mode]:labels[mode],"start","primary","next")}</div>
-      <small>封面由 MiniMax 根据标题和分镜要点生成</small>${searchControl()}<details class="extras"><summary>更多选项</summary><input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求" value="${esc(direction)}">
+      ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材${homeImg||opts().background?' · 已选底图':''}${opts().logo?' · 已选 Logo':''}</div>` : ""}
+      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<label class="batchCount">视频生成数量 <select id="batchCount" aria-label="视频生成数量">${countOptions(batchCount)}</select></label><select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select>`:''}${RADAR_ENABLED?act('爆料雷达','rdhere','small','news'):''}</div>
+      <div class="row wrap">${act(isSample?["预览样片","预览图文","预览封面"][mode]:batchCount>1?(batchAnglesBusy?'正在拆解…':`拆解并生成 · ${batchCount} 条`):labels[mode],"start","primary","next")}${mode===0&&batchCount>1?act(batch.length&&!stale?'重新拆解角度':'拆解角度','wbBatchAngles','outline'):''}${act('添加素材 / Logo','assets','outline small','plus')}</div></div>
+      <small>${batchCount>1?'先拆解角度再按数量并发生成，关闭页面后后台继续处理。':'封面由 MiniMax 根据标题和分镜要点生成'}</small>${searchControl()}<details class="extras"><summary>更多选项</summary><input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求" value="${esc(direction)}">
       <input class="field" id="artDirection" maxlength="360" aria-label="封面风格" value="${esc(artDirection)}" placeholder="封面风格，例如，微距摄影，暖色逆光">
       ${mode===2?'':'<label><input id="aiPlate" type="checkbox" '+(aiPlate?'checked':'')+'> 没有底图时，用 MiniMax 另生成一张无字底图</label><br>'}
       ${ref.some(x=>x.role>=2)?'<label><input id="useReference" type="checkbox" '+(useReference?'checked':'')+'> 我有授权，同意将最后一张人物或风格参考图发给 MiniMax 制作封面</label>':'<small>可添加人物或风格参考图，Logo 会原样叠加</small>'} ${act('添加素材','assets','outline small','plus')}</details></div>
       <input type="file" accept="image/png,image/jpeg,image/webp" hidden id="fxHomeFile">
-      <div class="quick">${act("试试论文示例","sample")} · ${act("批量制作","batch")} · ${act("素材库","assets")}</div></div>
+      ${batch.length?`<div class="box" style="margin-top:16px"><div class="between wrap"><h2>${E(batchTopic)}　·　${batch.length} 个角度</h2><small>已完成 ${batch.filter(x=>x.status==="已完成").length}${stale?'　·　选题已改动，重新拆解后生效':''}</small></div>${batch.map((r,i)=>`<div class="item"><small>${String(i+1).padStart(2,'0')}</small><div class="fill"><b>${E(r.name)}</b><br><small>${E(r.angle||"")}</small>${r.note?`<br><small>${E(r.note)}</small>`:''}</div><span class="pill ${r.status==="失败"?"amber":""}">${r.status}</span><button type="button" class="outline small" data-a="${r.id?'wbopenproj:'+esc(r.id):'wbBatchGen:'+i}">${r.id?'查看':'生成'}</button></div>`).join('')}</div>`:''}
+      <div class="quick">${act("试试论文示例","sample")} · ${act("素材库","assets")}</div></div>
       <h2>继续创作</h2>${workRows()}</section>`;
   };
   workRows = function () {
@@ -356,33 +371,12 @@
     if (!unlocked) {
       const pending = access?.order && ["review", "more_info"].includes(access.order.state);
       return html + `<div class="box"><div class="between wrap"><h2>爆款雷达 · 付费解锁</h2><span class="pill amber">未解锁</span></div>
-        <div class="fold">爆款雷达一次解锁、后续持续可用。${pending ? "你已提交核款申请，管理员核实到账后自动开通。" : "¥9.90 一次付费，解锁后视频制作不限条数，爆款雷达同时可用。"}</div>
+        <div class="fold">爆款雷达随视频月度权益开放。${pending ? "你已提交核款申请，管理员核实到账后自动开通。" : "¥9.90 / 月，一个月内不限条数制作视频（雷达入口暂未开放）。"}</div>
         <div class="row wrap">${act(pending ? "查看核款进度" : "立即解锁", "payview", "primary")}</div></div>`;
     }
     return html + `<div class="box"><div class="between wrap"><h2>爆料雷达</h2>${act("打开完整雷达", "wbradar", "dark", "news")}</div><p class="subtle">爆款雷达保留原有全部能力（信源、筛选、角度发布、导入导出）。点击后在新版工作台内嵌入打开。</p></div>`;
-  };
-  batchPage = function () {
-    if (!Array.isArray(batch)) batch = [];
-    for(const row of batch)if(row.id){
-      const state=realProjects.find(p=>p.id===row.id);
-      if(state){row.status=state.job?(state.job.phase==='queued'?'已排队':'制作中'):state.delivered===state.version?'已完成':state.error?'失败':'待重试';row.note=state.error||''}
-    }
     clearTimeout(batchTimer);
-    if(batch.some(r=>r.id&&['已排队','制作中'].includes(r.status)))batchTimer=setTimeout(async()=>{await loadProjects();if(page==='batch')renderPage()},2500);
-    const done = batch.filter((x) => x.status === "已完成").length, stale=batch.length&&batchTopic!==String(draft||"").trim();
-    return `<h1>批量制作</h1><p class="muted mb">输入一个选题，自动拆成多个解读角度，每个角度各出一条视频。可选 1 到 20 条，关闭页面后后台继续处理。</p>
-      <div class="box"><div class="between wrap"><b>短视频　·　约 ${speed===9?12:15} 秒　·　${videoStyle==='mini'?'极简卡片':videoStyle==='classic'?'经典图解':'智能直写'}　·　${ref.length} 份素材${homeImg||opts().background?' · 已选底图':''}${opts().logo?' · 已选 Logo':''}</b>${act("添加素材 / Logo", "assets", "outline small", "plus")}</div>
-      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}<select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select></div></div>
-      <textarea class="entry" rows="5" id="draft" aria-label="选题">${E(draft)}</textarea>
-      <div class="row wrap"><label class="batchCount">生成条数 <select id="batchCount" aria-label="生成条数">${Array.from({length:20},(_,i)=>i+1).map(n=>`<option ${n===batchCount?'selected':''} value="${n}">${n} 条</option>`).join("")}</select></label>${searchControl()}${act(batchAnglesBusy?'正在拆解…':'拆解角度','wbBatchAngles','outline')}${act('试做首条','wbBatchCheck','outline')}${act(batch.length&&!stale?`全部生成 · ${batch.length} 条`:'拆解并全部生成','wbBatchAll','primary')}</div>
-      <details class="extras" ${direction||artDirection||aiPlate||ref.some(x=>x.role>=2)?'open':''}><summary>更多选项（创作要求 / 封面风格 / 素材）</summary>
-      <input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求，会附加到每个角度" value="${esc(direction)}">
-      <input class="field" id="artDirection" maxlength="360" aria-label="封面风格" value="${esc(artDirection)}" placeholder="封面风格，例如，微距摄影，暖色逆光">
-      <label><input id="aiPlate" type="checkbox" ${aiPlate?'checked':''}> 没有底图时，用 MiniMax 另生成一张无字底图</label><br>
-      ${ref.some(x=>x.role>=2)?`<label><input id="useReference" type="checkbox" ${useReference?'checked':''}> 我有授权，同意将最后一张人物或风格参考图发给 MiniMax 制作封面</label>`:'<small>可添加人物或风格参考图，Logo 会原样叠加</small>'}
-      </details>
-      <input type="file" accept="image/png,image/jpeg,image/webp" hidden id="fxHomeFile"></div>
-      ${batch.length ? `<div class="box" style="margin-top:18px"><div class="between"><h2>${E(batchTopic)}　·　${batch.length} 个角度</h2><small>已完成 ${done}${stale?'　·　选题已改动，重新拆解后生效':''}</small></div>${batch.map((r, i) => `<div class="item"><small>${String(i + 1).padStart(2,'0')}</small><div class="fill"><b>${E(r.name)}</b><br><small>${E(r.angle || "")}</small>${r.note?`<br><small>${E(r.note)}</small>`:''}</div><span class="pill ${r.status === "失败" ? "amber" : ""}">${r.status}</span><button type="button" class="outline small" data-a="${r.id?'wbopenproj:'+esc(r.id):'wbBatchGen:'+i}">${r.id?'查看':'生成'}</button></div>`).join("")}</div>` : ""}`;
+    if(batch.some(r=>r.id&&['已排队','制作中'].includes(r.status)))batchTimer=setTimeout(async()=>{await loadProjects();if(page==='home')renderPage()},2500);
   };
   studioRights = function () {
     return `<div class="license"><div><b>${esc(accessLabel())}</b><br><small>图文或封面预览，切换至短视频可编辑完整分镜。</small></div><div class="row wrap">${act("切换到短视频", "wbsamplegen", "dark small")}</div></div>`;
@@ -444,25 +438,28 @@
     if (!requireLogin()) return;
     await loadAccess();
     if(mode===0&&access?.plan!=="unlimited"&&access?.trialState==="used")return openPayment();
-    if(page==='home')await openGeneration(brief);
+    if(page==='home'){
+      if(mode===0&&batchCount>1){await batchAll();return}
+      await openGeneration(brief);
+    }
   }
-  let batchTimer,sendingBatch=false,batchKey='',batchFingerprint='',batchCount=4,batchTopic='',batchAnglesBusy=false;
-  // One topic becomes up to 20 works; each work gets the same topic and its own angle as the
+  let batchTimer,sendingBatch=false,batchKey='',batchFingerprint='',batchCount=1,batchTopic='',batchAnglesBusy=false;
+  // One topic becomes up to 32 works; each work gets the same topic and its own angle as the
   // creative direction, so the evidence base stays shared while the stories differ.
   const angleDirection=r=>'只做这一个角度「'+r.name+'」：'+r.angle+' 不要展开其他角度。';
   async function resolveAngles(force=false){
-    const topic=String(draft||"").trim();
+    const topic=String(brief||"").trim();
     if(!topic)throw Error('先填写一个选题');
     if(!user)throw Error('请先登录');
     if(!force&&batch.length&&batchTopic===topic&&batch.length===batchCount&&!batch.some(r=>r.id))return batch;
-    batchAnglesBusy=true;if(page==='batch')renderPage();
+    batchAnglesBusy=true;if(page==='home')renderPage();
     try{
       const r=await api('/angles',{brief:topic,count:batchCount,direction});
-      batch=(r.angles||[]).map((a,i)=>({id:'',name:a.title,angle:a.brief,status:i===0?'待试做':'待处理',note:i===0?'点击「试做首条」看效果，解锁后可全部生成':''}));
+      batch=(r.angles||[]).map((a,i)=>({id:'',name:a.title,angle:a.brief,status:'待生成',note:''}));
       if(!batch.length)throw Error('没有拆出可用的角度，请重试');
       batchTopic=topic;
       return batch;
-    }finally{batchAnglesBusy=false;if(page==='batch')renderPage()}
+    }finally{batchAnglesBusy=false;if(page==='home')renderPage()}
   }
   async function batchAll(){
     if(!user)return returnAfterLogin(batchAll);
@@ -470,7 +467,7 @@
     await loadAccess();if(access?.plan!=="unlimited")return openPayment();
     sendingBatch=true;
     try{
-      const rows=await resolveAngles(),topic=String(draft||"").trim();
+      const rows=await resolveAngles(),topic=String(brief||"").trim();
       const data={web:online,direction,...artOptions(),style:videoStyle,slides:Array.from({length:speed/3},blank)};
       const images={bg:homeImg||opts().background,logo:opts().logo,reference:useReference?ref.filter(x=>x.role>=2).at(-1)?.img:null};
       const list=rows.map(r=>({brief:topic,direction:angleDirection(r),name:r.name}));
@@ -479,16 +476,15 @@
       await storeImages({draft:data,images});
       const r=await api('/batch',{draft:data,rows:list,requestId:batchKey});
       batch=r.items.map((v,i)=>({...rows[i],id:v.id||'',status:v.id?'已排队':'失败',note:v.error||''}));
-      await loadProjects();if(page==='batch')renderPage();
-    }catch(e){toast(e.message||'提交失败，请稍后重试')}finally{sendingBatch=false;if(page==='batch')renderPage()}
+      await loadProjects();if(page==='home')renderPage();
+    }catch(e){toast(e.message||'提交失败，请稍后重试')}finally{sendingBatch=false;if(page==='home')renderPage()}
   }
-  async function batchCheck() {
+  async function batchCheck(){
     try{
       if(!requireLogin())return;
       const rows=await resolveAngles();
       batch[0].status='待试做';batch[0].note='正在制作台试做首条';
-      go("batch");
-      await openGeneration(String(draft||"").trim(),"","",batch[0],rows[0]);
+      await openGeneration(String(brief||"").trim(),"","",batch[0],rows[0]);
     }catch(e){toast(e.message||'拆解失败，请重试')}
   }
 
@@ -511,7 +507,7 @@
       else if (id === "authclose") {resume=null;wb$("wbAuth")?.close();}
       else if (id === "authtab") { authMode = el.dataset.mode === "register" ? "register" : "login"; renderAuthDialog(); }
       else if (id === "authsubmit") await submitAuth();
-      else if (id === "new") { online=true;useReference=false;aiPlate=false;artDirection='';direction="";homeImg=null;ref=[];linkedBrief = null; brief = ""; mode = 0; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
+      else if (id === "new") { online=true;useReference=false;aiPlate=false;artDirection='';direction="";homeImg=null;ref=[];linkedBrief = null; brief = ""; batch=[];batchTopic='';batchCount=1; mode = 0; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
       else if (id === "sample") { linkedBrief = null; brief = sample; go("home"); }
       else if (id === "clear") { linkedBrief = null; brief = ""; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
       else if (id === "start") await handleStart();
@@ -549,7 +545,7 @@
       else if(id==="wbBatchAll")await batchAll();
       else if (id === "wbBatchCheck") await batchCheck();
       else if (id === "wbBatchAngles") { if(!requireLogin())return; try{await resolveAngles(true)}catch(e){toast(e.message||'拆解失败，请重试')} }
-      else if (id.startsWith("wbBatchGen:")) { const i = Number(id.slice("wbBatchGen:".length)); const r = batch[i]; if (!r) return; if (!requireLogin()) return; r.status = "制作中"; r.note = "已在制作台打开"; go("batch"); await openGeneration(String(draft||"").trim(),"","",r,r); }
+      else if (id.startsWith("wbBatchGen:")) { const i = Number(id.slice("wbBatchGen:".length)); const r = batch[i]; if (!r) return; if (!requireLogin()) return; r.status = "制作中"; r.note = "已在制作台打开"; await openGeneration(String(brief||"").trim(),"","",r,r); }
       else if (id.startsWith("vareview:")) { const p = id.split(":"); await reviewOrder(p[1], p[2]); }
     } catch (err) { toast(err.message || "操作失败"); }
   }, true);
@@ -557,7 +553,7 @@
   document.addEventListener("input", (e) => {
     if (e.target.id === "brief") {
       const b = document.querySelector('[data-a="start"]');
-      if (b) b.innerHTML = (brief === sample && mode===0 ? "预览样片" : labels[mode]) + icon("next");
+      if (b) b.innerHTML = (brief === sample && mode===0 ? "预览样片" : (mode===0&&batchCount>1?(batchAnglesBusy?'正在拆解…':`拆解并生成 · ${batchCount} 条`):labels[mode])) + icon("next");
     }
     if (e.target.id === "wbTaskKw") {
       taskFilter.q = e.target.value;
@@ -570,7 +566,7 @@
     }
   });
   document.addEventListener("change", async (e) => {
-    if (e.target.id === "batchCount") { batchCount=+e.target.value||4; if(batch.length&&!batch.some(r=>r.id)){batch=[];batchTopic=''} go("batch"); return; }
+    if (e.target.id === "batchCount") { batchCount=COUNTS.includes(+e.target.value)?+e.target.value:1; if(batch.length&&!batch.some(r=>r.id)){batch=[];batchTopic=''} go("home"); return; }
     if (e.target.id === "wbTaskTopic") { taskFilter.topic = e.target.value; go("tasks"); }
     if (e.target.id === "wbPick") {
       const f = e.target.files?.[0]; e.target.value = "";
@@ -804,7 +800,7 @@
     const w=work;
     try{
       if(k==='fxHome')return wb$('fxHomeFile').click();
-      if(k==='fxHomeClear'){homeImg=null;return go(page==='batch'?'batch':'home')}
+      if(k==='fxHomeClear'){homeImg=null;return go('home')}
       if(k==='fxPlay')return playFilm();
       if(k==='fxPick')return wb$('fxFile').click();
       if(k==='fxRetryCover'&&w&&!w.job&&!w.busy){
@@ -872,7 +868,7 @@
     if(!['fxFile','fxHomeFile'].includes(x.id)||!x.files[0])return;
     try{
       const img=await localImage(x.files[0]);
-      if(x.id==='fxHomeFile'){homeImg=img;go(page==='batch'?'batch':'home');return}
+      if(x.id==='fxHomeFile'){homeImg=img;go('home');return}
       work.images.bg=img;delete work.draft.bg;work.undo=null;changed(work);refreshFilm();
     }catch(err){toast(err.message)}
   });
@@ -1018,7 +1014,12 @@
     const step={queued:0,upload:0,research:0,writing:1,review:2,cover:3,rendering:4}[phase]??0;
     const heading=ready?(video?'视频':carousel?'图文':'封面')+((video||carousel)&&hasCover?'与封面':'')+'已生成':fail?(q.network?'正在等待连接':'还差一步'):phase==='queued'?'已排队':phase==='upload'?'保存素材':('正在'+steps[step]);
     const pages=carousel?d.slides.map((v,i)=>act('第 '+(i+1)+' 页','fastPage'+(i+1),'outline small')).join(''):'';
-    const actions=ready?`<div class="row wrap">${video?act('下载视频','fastDownload','primary','down'):''}${hasCover?act('保存封面','fastCover',video?'outline':'primary'):''}${act('打包下载','fastSet','outline')}${act('复制文案','fastCopy','outline')}${video?act('精修','fastEdit','outline'):''}</div>
+    const actions=ready?`<div class="row wrap">${video?act('下载视频','fastDownload','primary','down'):''}${hasCover?act('保存封面','fastCover',video?'outline':'primary'):''}${act('打包下载','fastSet','outline')}${act('复制文案','fastCopy','outline')}${video?act('精修','fastEdit','outline'):''}${video?act('继续繁衍','fastBreed','outline'):''}</div>
+      ${q.breedBox?`<div class="box breedBox"><div class="between wrap"><b>继续繁衍 · 以这条为母本</b><button type="button" class="small outline" data-a="fastBreedClose">收起</button></div>
+        <p class="muted">围绕这条作品的主题和优势，拆出新的解读角度各出一条视频。</p>
+        <div class="row wrap"><label class="batchCount">繁衍数量 <select id="breedCount">${countOptions(q.breedCount||2)}</select></label>
+        <button type="button" class="dark" data-a="fastBreedGo" ${q.busy?'disabled':''}>按角度拆解并生成</button></div>
+        ${q.breedResult?`<div class="breedResult">${q.breedResult.map((r,i)=>`<div class="item"><small>${String(i+1).padStart(2,'0')}</small><div class="fill"><b>${esc(r.name||'')}</b>${r.error?`<br><small>${esc(r.error)}</small>`:''}</div><span class="pill">${r.error?'失败':'已排队'}</span>${r.id?`<button type="button" class="outline small" data-a="wbopenproj:${esc(r.id)}">查看</button>`:''}</div>`).join('')}</div>`:''}</div>`:''}
       ${pages?'<div class="row wrap">'+pages+act('保存当前页','fastSavePage','dark small')+'</div>':''}
       ${q.plateIssue?'<p role="alert">底图未生成，已沿用默认版面。'+esc(q.plateIssue)+'</p>':''}
       <div class="coverCard">${hasCover?'<button data-a="fastPreview" aria-label="放大封面"><img id="coverThumb" alt="独立封面"></button>':''}
@@ -1165,6 +1166,21 @@
         if(q.coverVersion!==q.version)return toast('请先生成封面');
         return save(await fetchFile(path+'/cover'),'孢子AI-cover.png');
       }
+      if(k==='fastBreed'){q.breedBox=true;q.breedCount=q.breedCount||2;return showQuick()}
+      if(k==='fastBreedClose'){q.breedBox=false;return showQuick()}
+      if(k==='fastBreedGo'){
+        q.busy=true;
+        try{
+          const count=COUNTS.includes(+wb$('breedCount')?.value)?+wb$('breedCount').value:2;
+          q.breedCount=count;
+          const r=await api(path+'/breed',{version:q.version,count,requestId:randomId(),web:online,direction,artDirection,aiPlate,referenceRole:q.draft?.referenceRole||'style'});
+          q.breedResult=r.items||[];
+          await loadProjects();
+          toast(`已按角度提交 ${q.breedResult.filter(x=>x.id).length} 条繁衍视频`);
+        }catch(err){if(err.status===402)return openPayment();toast(err.message||'繁衍失败')}
+        finally{q.busy=false;if(visible(q))showQuick()}
+        return;
+      }
       if(k==='fastResearch'||k==='fastVariant'){
         q.busy=true;
         try{
@@ -1211,7 +1227,7 @@
   .fastStage .reply{margin:26px 0 12px;border:1px solid #dbe0da;padding:16px;background:#fff;border-radius:18px}
   .fastStage textarea{width:100%;line-height:1.6;border:none;padding:12px 0;resize:vertical;min-height:80px}
   .fastStage .revRefs{margin:8px 0 4px;display:flex;flex-direction:column;gap:8px}
-  .fastStage .revRefs .row{margin-top:0;gap:8px;align-items:center}
+  .breedBox{margin:14px 0 4px;background:#f4f7f4}.breedBox .row{margin-top:12px}.breedResult{margin-top:12px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}  .fastStage .revRefs .row{margin-top:0;gap:8px;align-items:center}
   .fastStage .revRefs small{color:#586961;font-size:12px}
   .revRefItem{display:flex;align-items:center;gap:10px;background:#f4f7f4;border-radius:10px;padding:6px 8px}
   .revRefItem img{width:54px;height:54px;object-fit:cover;border-radius:6px;display:block}
@@ -1400,7 +1416,7 @@
   wbStyle.textContent = `.logo .wb-mark{width:36px;height:auto;border-radius:0;display:block}.wb-user{font-size:12px;color:var(--sub)}.linkBtn{border:0;background:transparent;padding:0;color:#186753;font-weight:600;cursor:pointer;text-decoration:underline}`;
   document.head.appendChild(wbStyle);
   document.addEventListener("cancel",e=>{if(e.target.id==="wbAuth")resume=null},true);
-  brief='';draft='';
+  brief='';
   initDom();
   go(typeof page === "string" ? page : "home");
   wbRefresh().catch(() => {});

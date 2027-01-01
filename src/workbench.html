@@ -160,13 +160,13 @@ function bindRadar(id){
  if(id==='rdbatch'){batchSources=queueTips.map(i=>author(sourceList[i]));draft=queueTips.map(i=>sourceList[i].headline).join('\n');batch=[];go('batch')}
 }
 let batchSources=[],batchTrialTitle='';
-function accessLabel(){return entitled?'已解锁 · 不限条数':payState==='review'?'待核款 · 查看进度':trialWork?'首条可返修 · 解锁更多':'首条免费 · 含返修'}
+function accessLabel(){return entitled?'已解锁 · 本月不限条数':payState==='review'?'待核款 · 查看进度':trialWork?'首条可返修 · 解锁更多':'首条免费 · 含返修'}
 function openPayment(resume=''){
  pause();payResume=resume;
  const d=$('pay');d.innerHTML='<div class="between"><b>孢子AI · 视频制作</b>'+act('关闭','payclose','small outline')+'</div>'+
- (entitled?'<h2>已解锁，不限条数</h2><p>该演示账号已模拟核款，无需再次支付。</p>':
- payState==='review'?'<h2>已提交，等待核款</h2><p>请勿重复支付。核对到账记录后，此账号将不限制作条数。</p><div class="fold">演示订单　BB-DEMO-01<br>¥9.90　·　一次付费</div><p>你仍可继续返修首条视频。</p>':
- '<h2>一次付费，后续不限条数</h2><p>'+(trialWork?'首条视频仍可免费返修。制作更多视频只需支付一次。':'首条视频免费制作，包含返修。从第二条起只需支付一次。')+'</p><div class="price">¥9.90</div><img alt="微信收款二维码" id="wechatQR" width="218" height="218" src="'+qr+'"><div class="wxline">微信扫码支付　·　一次付费</div><p>如可添加备注，请填写订单号 BB-DEMO-01。支付后提交核款，核实到账后开通。</p>')+
+ (entitled?'<h2>已解锁 · 一个月内不限条数</h2><p>该演示账号已模拟核款，无需再次支付。</p>':
+ payState==='review'?'<h2>已提交，等待核款</h2><p>请勿重复支付。核对到账记录后，此账号一个月内不限条数生成。</p><div class="fold">演示订单　BB-DEMO-01<br>¥9.90　·　一个月不限条数</div><p>你仍可继续返修首条视频。</p>':
+ '<h2>¥9.90 / 月 · 一个月内不限条数生成</h2><p>'+(trialWork?'首条视频仍可免费返修。开通一个月即可不限条数制作视频。':'首条视频免费制作，包含返修。之后 ¥9.90 开通一个月即可不限条数制作。')+'</p><div class="price">¥9.90</div><img alt="微信收款二维码" id="wechatQR" width="218" height="218" src="'+qr+'"><div class="wxline">微信扫码支付　·　一个月不限条数</div><p>如可添加备注，请填写订单号 BB-DEMO-01。支付后提交核款，核实到账后开通。</p>')+
  (!entitled&&payState==='open'?'<div class="warn">原型演示 · 这是实际收款码，请勿试付</div>'+act('演示“我已付款，提交核款”','payreport','dark full'):'' )+
  (!entitled&&payState==='review'?'<details class="fold"><summary>仅原型可用 · 演示管理员核款</summary>'+act('模拟确认到账','payapprove','dark full')+'</details>':'')+
  (trialWork&&!entitled?act('回到首条免费返修','payrevise','outline full'):'')+
@@ -184,7 +184,7 @@ function payAction(id){
  if(id==='payclose')return $('pay').close();
  if(id==='payreport'){payState='review';go(page);return openPayment(payResume)}
  if(id==='payrevise'){$('pay').close();return resumeTrial()}
- if(id==='payapprove'&&payState==='review'){entitled=true;$('pay').close();go(page);return notice('模拟核款通过 · 已解锁不限条数，请继续刚才的操作')}
+ if(id==='payapprove'&&payState==='review'){entitled=true;$('pay').close();go(page);return notice('模拟核款通过 · 本月不限条数，请继续刚才的操作')}
  if(id==='paynext'){if(!entitled&&trialWork)return openPayment('new');brief='';linkedBrief=null;go('home');$('brief').focus();return}
  if(id==='payfinish'){
   if(!allowVideo(demoWork,id))return;
@@ -192,7 +192,7 @@ function payAction(id){
  }
  if(id==='payredo')return resumeTrial();
 }
-function studioRights(){return '<div class="license"><div><b>'+accessLabel()+'</b><br><small>'+(entitled?'本账号已模拟开通':trialWork?'原作品免费修改、重做与下载':'先免费做一条视频，后续一次付费 ¥9.90')+'</small></div><div class="row wrap">'+act(entitled?'模拟完成制作':trialWork===demoWork?'模拟返修本条':'模拟制作此条','payfinish','dark small')+(trialWork?act('制作下一条','paynext','primary small'):'')+'</div></div>'}
+function studioRights(){return '<div class="license"><div><b>'+accessLabel()+'</b><br><small>'+(entitled?'本账号已模拟开通':trialWork?'原作品免费修改、重做与下载':'先免费做一条视频，¥9.90 开通一个月不限条数')+'</small></div><div class="row wrap">'+act(entitled?'模拟完成制作':trialWork===demoWork?'模拟返修本条':'模拟制作此条','payfinish','dark small')+(trialWork?act('制作下一条','paynext','primary small'):'')+'</div></div>'}
 function dealBatch(id){
  if(id==='all'&&batch.length>1&&!entitled){openPayment('all');return true}
  if(id==='check'&&draft.trim()&&!entitled&&trialWork&&(trialWork!=='batch'||draft.trim().split('\n')[0]!==batchTrialTitle)){openPayment('check');return true}

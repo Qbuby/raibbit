@@ -106,7 +106,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       const mine=[...active.values()].filter(j=>j.owner===u.id);
       const busy=()=>[...active.values()].filter(j=>j.phase!=='queued'&&j!==job);
       // A batch may queue up to 20 angles for one account on top of its ordinary work.
-      check(active.size<60&&mine.length<30,'已有较多任务在制作，请稍后重试',429);
+      check(active.size<80&&mine.length<40,'已有较多任务在制作，请稍后重试',429);
       if(!coverOnly&&(video?d.delivered:d.printVersion)===d.version&&!writing)return status(d);
       const w={ownerId:u.id,rootId:d.rootId};
       const rights=videoAccess.info(u);
@@ -230,7 +230,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       check(typeof brief==='string'&&brief.trim()&&brief.length<=8000,'请提供选题，最多8000字');
       check(!agents.has(u.id),'导演正在处理上一条请求',429);
       agents.add(u.id);
-      try{return answer(await angles({brief,count:Math.min(20,Math.max(1,Number(count)||4)),direction:String(direction||'').slice(0,1000)}))}
+      try{return answer(await angles({brief,count:Math.min(32,Math.max(1,Number(count)||4)),direction:String(direction||'').slice(0,1000)}))}
       finally{agents.delete(u.id)}
     }
     if(path==='/batch'&&method==='POST'){
@@ -238,7 +238,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       check(trial.plan==='unlimited','批量制作需要先解锁，仍可单独试做首条',402);
       // A row is either a topic string or {brief, direction, name} from the angle splitter.
       const rowOk=v=>typeof v==='string'?!!v.trim()&&v.length<=8000:!!v&&typeof v==='object'&&typeof v.brief==='string'&&!!v.brief.trim()&&v.brief.length<=8000;
-      check(/^[a-f0-9]{24}$/.test(requestId)&&Array.isArray(rows)&&rows.length>0&&rows.length<=20&&rows.every(rowOk)&&new Set(rows.map(v=>typeof v==='string'?v:v.direction||v.brief)).size===rows.length,'请提供1到20条不重复的选题或角度');
+      check(/^[a-f0-9]{24}$/.test(requestId)&&Array.isArray(rows)&&rows.length>0&&rows.length<=32&&rows.every(rowOk)&&new Set(rows.map(v=>typeof v==='string'?v:v.direction||v.brief)).size===rows.length,'请提供1到32条不重复的选题或角度');
       const items=[];
       for(const [i,row] of rows.entries()){
         const brief=typeof row==='string'?row:row.brief,angle=typeof row==='string'?'':String(row.direction||'').slice(0,1000),name=typeof row==='string'?'':String(row.name||'').slice(0,24);
@@ -294,7 +294,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       const d={id,rootId,version:1,draft,history,ownerId:u.id,savedAt:new Date().toISOString()};
       await put(file(id),d);return answer(status(d),201);
     }
-    const m=path.match(/^\/works\/(film_[a-f0-9]{24})(?:\/(render|movie|status|retry|cover|page[1-4]|replan|reprint))?$/);
+    const m=path.match(/^\/works\/(film_[a-f0-9]{24})(?:\/(render|movie|status|retry|cover|page[1-4]|replan|reprint|breed))?$/);
     check(m,'未知操作',404);
     const [,id,action]=m;
     const mp4=v=>join(base,id+'.'+v+'.mp4');
@@ -321,6 +321,32 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
         for(const f of await readdir(base))if(f.startsWith(id+'.'))await rm(join(base,f),{force:true});return answer({ok:true});
       }
       const payload=await body();
+      if(action==='breed'&&method==='POST'){
+        check(trial.plan==='unlimited','繁衍需要先解锁，仍可单独返修本条',402);
+        const count=Number(payload.count);
+        check([1,2,4,8,16,32].includes(count),'请选择 1、2、4、8、16 或 32 条');
+        check(d.delivered===d.version||d.printVersion===d.version,'请先完成这条视频再繁衍');
+        const parent={title:d.draft.title||'',angle:d.seed?.angle||'',direction:d.seed?.direction||''};
+        const topic=String(d.seed?.brief||payload.brief||d.draft.brief||'').trim();
+        check(topic,'缺少原始选题，无法繁衍');
+        const angleReq=await angles({brief:topic,count,direction:`基于已做好的这条「${parent.title}」，延续它的选题、素材和表达优势，拆出 ${count} 个互不重复的新角度`});
+        const list=angleReq.angles.slice(0,count);
+        const requestId=String(payload.requestId||'');
+        check(/^[a-f0-9]{24}$/.test(requestId),'请刷新后再试');
+        const draft={web:payload.web===true,direction:String(payload.direction||'').slice(0,1000),
+          aiPlate:payload.aiPlate===true,artDirection:String(payload.artDirection||'').slice(0,360),
+          referenceRole:payload.referenceRole==='person'?'person':'style',style:d.draft.style||'auto',
+          bg:d.draft.bg||'',logo:d.draft.logo||'',reference:d.seed?.reference||d.draft.reference||'',
+          slides:(d.draft.slides||[]).map(()=>({head:'',body:'',a:'',b:'',quote:'',kind:'flow'}))};
+        const rows=list.map(r=>({brief:topic,direction:'只做这一个角度「'+r.name+'」：'+r.angle+' 延续这条作品的选题与前作优势，不要展开其他角度。',name:r.name}));
+        const items=[];
+        for(const [i,row] of rows.entries()){
+          const key=createHash('sha256').update(requestId+'/breed/'+i).digest('hex').slice(0,24);
+          try{items.push(await submit({draft:{...draft,brief:row.brief,direction:row.direction,angle:row.name},requestId:key},requestId))}
+          catch(e){items.push({error:e.status?e.message:'提交失败，请稍后重试'})}
+        }
+        return answer({items,angles:list},202);
+      }
       check(payload.version===d.version,'已有更新，请重新打开作品',409);
       if(action==='reprint'&&method==='POST'){
         check(d.delivered===d.version||d.printVersion===d.version||(d.output==='cover'&&d.planned),'请先完成分镜');
