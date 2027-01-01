@@ -14,7 +14,7 @@
     tasks: [],                  // 当前 scope 的任务
     current: null,              // 详情面板选中的任务（完整对象）
     currentTaskId: "",
-    full: false, memberFee: 100, mode: "login",
+    full: false, memberFee: 100, mode: "login", access: null,
     filters: { q: "", tier: "", topic: "", tags: [], source: "", sort: "new", when: "" },
     allTags: [], allSources: []
   };
@@ -98,7 +98,8 @@
   /* ---------------------------------------------------------------- 顶栏：积分 + 勋章 + 层级 */
   function renderAccount() {
     const u = state.user;
-    $("radarEntry").hidden = u?.role !== "admin";
+    const canRadar = Boolean(u && (u.role === "admin" || state.access?.plan === "unlimited"));
+    $("radarEntry").hidden = !canRadar;
     const box = $("acctBox"), login = $("acctLogin");
     if (!box || !login) return;
     if (!u) {
@@ -115,8 +116,8 @@
     medal.title = member
       ? `联盟成员（${u.role === "admin" ? "管理员" : "成员"}）`
       : `入盟需要 ${state.memberFee} 积分，现有 ${u.credits}`;
-    // 爆料雷达只有管理员能看到：非管理员浏览器里压根不会跑抓取，拿不到摘要
-    $("appStepRadar").hidden = u.role !== "admin";
+    // 爆料雷达付费解锁后可见（管理员同样可用）
+    $("appStepRadar").hidden = !canRadar;
   }
 
   /** 一级含「任务大厅」与管理员雷达。二级才出现面包屑 + 工作区步骤 + 工具按钮。
@@ -348,6 +349,7 @@
   }
 
   async function refreshAll() {
+    if (state.user) { try { state.access = await api("/api/video-access"); } catch (e) { state.access = null; } } else state.access = null;
     renderAccount();
     await loadTasks();
     if (window.RaibbitAuth && window.RaibbitAuth.onChange) window.RaibbitAuth.onChange(state.user);
@@ -836,6 +838,8 @@
     if (!m) { if (onDone) onDone(false); return; }
     payResolve = onDone || null;
     $("payOrderCode").textContent = code || "—";
+    const remark = $("payRemark");
+    if (remark) remark.textContent = state.user ? "付款时请在备注中填写你的账号名：" + state.user.username + "，付款后点下方按钮提交核款申请" : "付款时请在备注中填写你的账号名，付款后点下方按钮提交核款申请";
     const msg = $("payMsg"); if (msg) msg.hidden = true;
     m.classList.remove("hidden"); m.classList.add("flex");
   }
@@ -974,6 +978,7 @@
     toast,
     user: () => state.user,
     isAdmin: () => Boolean(state.user && state.user.role === "admin"),
+    canRadar: () => Boolean(state.user && (state.user.role === "admin" || state.access?.plan === "unlimited")),
     renderLevel,
     /** 当前任务：优先用详情面板里那份完整的，否则回列表里找 */
     currentTask: () => (state.current && state.current.id === state.currentTaskId ? state.current : null)

@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 import { createReadStream } from "node:fs";
-import { stat, readFile } from "node:fs/promises";
+import { stat, readFile, readdir } from "node:fs/promises";
 import { join, dirname, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAssetStore, ASSET_TYPES } from "./store/assets.mjs";
@@ -340,7 +340,12 @@ async function route(req, res, url) {
   // 核款员后台：必须管理员且显式开启 canReconcile（环境变量 RAIBBIT_CAN_RECONCILE=1）
   if (p === "/api/admin/video-access/orders" && method === "GET") {
     const u = await requireAdmin(req);
-    return sendJson(res, 200, { items: videoAccess.orders(vaReviewer(u)) });
+    const items = videoAccess.orders(vaReviewer(u));
+    for (const it of items) {
+      const owner = await users.get(it.uid);
+      it.username = owner ? owner.username : "";
+    }
+    return sendJson(res, 200, { items });
   }
   if ((m = /^\/api\/admin\/video-access\/([A-Za-z0-9]+)\/review$/.exec(p)) && method === "POST") {
     const u = await requireAdmin(req);
@@ -418,6 +423,38 @@ async function route(req, res, url) {
   if (p === "/api/users" && method === "GET") {
     await requireAdmin(req);
     return sendJson(res, 200, { items: await users.list() });
+  }
+
+  // 管理员：全部用户的作品概览（只读汇总，不返回分镜正文）
+  if (p === "/api/admin/works" && method === "GET") {
+    await requireAdmin(req);
+    const root = join(DATA, "studio-v1");
+    const nameOf = Object.fromEntries((await users.list()).map((x) => [x.id, x.username]));
+    const items = [];
+    let uids = [];
+    try { uids = await readdir(root); } catch (e) { uids = []; }
+    for (const uid of uids) {
+      if (!/^u_[A-Za-z0-9]+$/.test(uid)) continue;
+      let files = [];
+      try { files = await readdir(join(root, uid)); } catch (e) { continue; }
+      for (const f of files) {
+        if (!/^film_[a-f0-9]{24}\.json$/.test(f)) continue;
+        try {
+          const d = JSON.parse(await readFile(join(root, uid, f), "utf8"));
+          items.push({
+            id: d.id || f.slice(0, -5), uid, username: nameOf[uid] || uid,
+            title: d.draft?.title || "", angle: d.seed?.angle || "",
+            brief: String(d.seed?.brief || d.draft?.brief || "").slice(0, 80),
+            output: d.output || "video", style: d.draft?.style || "", slides: d.draft?.slides?.length || 0,
+            version: d.version || 0, delivered: d.delivered || 0, coverVersion: d.coverVersion || 0,
+            error: d.error || "", reason: d.reason || "", savedAt: d.savedAt || "",
+            events: (d.events || []).slice(-3).map((e) => e.stage + ":" + e.code)
+          });
+        } catch (e) { /* 损坏的文件跳过 */ }
+      }
+    }
+    items.sort((a, b) => String(b.savedAt).localeCompare(String(a.savedAt)));
+    return sendJson(res, 200, { items: items.slice(0, 500), total: items.length });
   }
 
   if ((m = /^\/api\/users\/([A-Za-z0-9_]+)\/ledger$/.exec(p)) && method === "GET") {

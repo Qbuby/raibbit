@@ -149,7 +149,7 @@
       box.innerHTML = wbOrders.length ? wbOrders.map((o) => {
         const pending = o.state === "review" || o.state === "more_info";
         return `<div class="item" style="flex-wrap:wrap;gap:6px" data-vacode="${esc(o.code)}">
-          <small>${esc(o.code)}</small><span class="fill">${esc(o.uid)} · ${esc(VA_LABEL[o.state] || o.state)} · ${(Number(o.amountFen || 0) / 100).toFixed(2)} 元${o.receipt ? " · 凭据 " + esc(o.receipt) : ""}</span>
+          <small>${esc(o.code)}</small><span class="fill">${esc(o.username || o.uid)} · ${esc(VA_LABEL[o.state] || o.state)} · ${(Number(o.amountFen || 0) / 100).toFixed(2)} 元${o.receipt ? " · 凭据 " + esc(o.receipt) : ""}</span>
           ${pending ? `<input class="field" id="wbRec-${esc(o.code)}" placeholder="微信交易单号/凭据" style="width:170px" /><button type="button" class="primary small" data-a="vareview:${esc(o.code)}:approve">确认到账</button><button type="button" class="outline small" data-a="vareview:${esc(o.code)}:more_info">要补资料</button>` : ""}
         </div>`;
       }).join("") : `<div class="subtle">暂无视频订单。</div>`;
@@ -168,8 +168,52 @@
     try {
       await wbApi(`/api/admin/video-access/${encodeURIComponent(code)}/review`, { method: "POST", body: JSON.stringify(body) });
       toast(decision === "approve" ? "已确认到账，该账号后续视频不限条数" : "已标记为需要补充资料");
-      await loadVaOrders();
+      if (page === "admin") { await loadAdmin(); if (page === "admin") renderPage(); } else await loadVaOrders();
     } catch (e) { if (msg) msg.textContent = e.message || "操作失败"; }
+  }
+
+  /* ---------------------------------------------------------------- 管理后台（仅管理员） */
+  let adminData = null, adminBusy = false;
+  async function loadAdmin() {
+    if (!user || user.role !== "admin" || adminBusy) return;
+    adminBusy = true;
+    try {
+      const [u, o, w] = await Promise.all([
+        wbApi("/api/users").catch((e) => ({ items: [], error: e.message })),
+        wbApi("/api/admin/video-access/orders").catch((e) => ({ items: [], error: e.message })),
+        wbApi("/api/admin/works").catch((e) => ({ items: [], error: e.message }))
+      ]);
+      adminData = { users: u.items || [], orders: o.items || [], works: w.items || [], orderError: o.error || "", workError: w.error || "", at: Date.now() };
+    } finally { adminBusy = false; }
+  }
+  const fmtClock = (t) => { if (!t) return ""; const d = new Date(t); const p = (n) => String(n).padStart(2, "0"); return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  function adminPage() {
+    if (!user || user.role !== "admin") return `<div class="box"><div class="fold">仅管理员可进入管理后台。</div></div>`;
+    if (!adminData) return `<h1>管理后台</h1><div class="box"><div class="fold">读取中…</div></div>`;
+    const { users, orders, works, orderError, workError } = adminData;
+    const paid = Object.fromEntries(orders.filter((o) => o.state === "paid").map((o) => [o.uid, o]));
+    const pending = orders.filter((o) => o.state === "review" || o.state === "more_info").length;
+    const stat = (n, l) => `<div class="box" style="flex:1;min-width:130px;margin:0"><b style="font-size:26px">${n}</b><br><small>${l}</small></div>`;
+    const orderRows = orders.length ? orders.map((o) => {
+      const todo = o.state === "review" || o.state === "more_info";
+      return `<div class="item" style="flex-wrap:wrap;gap:6px" data-vacode="${esc(o.code)}">
+        <span class="pill ${o.state === "paid" ? "" : o.state === "review" ? "amber" : ""}">${esc(VA_LABEL[o.state] || o.state)}</span>
+        <div class="fill"><b>${esc(o.username || o.uid)}</b> · ${esc(o.code)} · ${(Number(o.amountFen || 0) / 100).toFixed(2)} 元<br><small>${fmtClock(o.updated)}${o.receipt ? " · 凭据 " + esc(o.receipt) : ""}${o.reviewer ? " · 核实人 " + esc(o.reviewer) : ""}</small></div>
+        ${todo ? `<input class="field" id="wbRec-${esc(o.code)}" placeholder="微信交易单号/凭据" style="width:170px" /><button type="button" class="primary small" data-a="vareview:${esc(o.code)}:approve">核实到账并开通</button><button type="button" class="outline small" data-a="vareview:${esc(o.code)}:more_info">要补资料</button>` : ""}
+      </div>`;
+    }).join("") : `<div class="fold">${esc(orderError || "暂无收款请求。")}</div>`;
+    const workRows = works.length ? works.map((w) => {
+      const status = w.error ? "失败" : (w.version && w.delivered === w.version) ? "已完成" : w.version ? "制作中" : "草稿";
+      return `<div class="item"><div class="fill"><b>${esc(w.title || w.angle || "未命名")}</b> · ${esc(w.username)}<br><small>${esc(w.id)} · ${esc(w.output)}${w.angle ? " · 角度：" + esc(w.angle) : ""}${w.error ? " · " + esc(w.error) : ""} · v${w.version}${w.delivered ? " / 成片v" + w.delivered : ""} · ${fmtClock(w.savedAt)}</small></div><span class="pill ${status === "失败" ? "amber" : ""}">${status}</span></div>`;
+    }).join("") : `<div class="fold">${esc(workError || "暂无用户作品。")}</div>`;
+    const userRows = users.map((u) => `<div class="item"><div class="fill"><b>${esc(u.username)}</b>${u.role === "admin" ? ' <span class="pill">管理员</span>' : ""}<br><small>${esc(u.id)} · ${u.credits} 积分 · ${paid[u.id] ? "已解锁" : "未解锁"}</small></div></div>`).join("");
+    return `<div class="between wrap"><h1>管理后台</h1><div class="row wrap">${act("刷新", "wbAdminRefresh", "outline small")}${act("运行日志", "wbopenlogs", "outline small")}</div></div>
+      <p class="muted mb">仅管理员可见。收款核款、用户作品与账号概览。</p>
+      <div class="row wrap" style="margin-bottom:14px">${stat(users.length, "用户")}${stat(Object.keys(paid).length, "已解锁")}${stat(pending, "待核款")}${stat(works.length, "作品")}</div>
+      <section class="box"><div class="between wrap"><h2>收款与核款请求</h2><small>用户付款后请在微信备注里写账号名，核对到账后点「核实到账并开通」</small></div>
+      ${orderRows}<div id="wbVaMsg" class="muted"></div></section>
+      <section class="box" style="margin-top:16px"><div class="between wrap"><h2>用户作品</h2><small>共 ${works.length} 条</small></div>${workRows}</section>
+      <section class="box" style="margin-top:16px"><div class="between wrap"><h2>账号</h2><small>共 ${users.length} 个</small></div>${userRows}</section>`;
   }
 
   /* ---------------------------------------------------------------- 视频权益 / 收款 */
@@ -199,7 +243,7 @@
       } else if (order && (order.state === "review" || order.state === "more_info")) {
         html += `<h2>已提交，等待核款</h2><p>请勿重复支付。核对到账记录后，此账号将不限制作条数。</p><div class="fold">订单号　${esc(order.code)}<br>¥9.90　·　一次付费　·　${order.state === "more_info" ? "需补充资料" : "待核款"}</div><p>你仍可继续返修首条视频。</p>`;
       } else {
-        html += `<h2>一次付费，后续不限条数</h2><p>${access.trialState === "used" ? "首条视频仍可免费返修。制作更多视频只需支付一次。" : "首条视频免费制作，包含返修。从第二条起只需支付一次。"}</p><div class="price">¥9.90</div><img alt="微信收款二维码" width="218" height="218" src="{{PAY_QR}}"><div class="wxline">微信扫码支付　·　一次付费</div><p>如可添加备注，请填写订单号 <b>${esc(order.code)}</b>。支付后点下方按钮提交核款，核实到账后开通。</p><div class="warn">请核对收款方与金额后再付款；提交核款不会直接开通，需管理员核对到账。</div><button type="button" class="dark full" data-a="payreport">我已付款，提交核款</button>`;
+        html += `<h2>一次付费，后续不限条数</h2><p>${access.trialState === "used" ? "首条视频仍可免费返修。制作更多视频只需支付一次。" : "首条视频免费制作，包含返修。从第二条起只需支付一次。"}</p><div class="price">¥9.90</div><img alt="微信收款二维码" width="218" height="218" src="{{PAY_QR}}"><div class="wxline">微信扫码支付　·　一次付费</div><p>付款时请在<strong>备注</strong>里填写你的账号名：<b>${esc(user.username)}</b>（订单号 ${esc(order.code)}）。支付后点下方按钮提交核款，管理员核实到账后开通。</p><div class="warn">请核对收款方与金额后再付款；提交核款不会直接开通，需管理员手动核实到账。</div><button type="button" class="dark full" data-a="payreport">我已付款，提交核款</button>`;
       }
       if (access.trialState === "used" && access.plan !== "unlimited") html += `<button type="button" class="outline full" data-a="payrevise">回到我的作品</button>`;
       html += `<small>核款通过后刷新页面即可继续制作；如已付款请保留付款凭据。</small>`;
@@ -224,9 +268,10 @@
 
   /* ---------------------------------------------------------------- 视图 */
   const renderNav = function () {
+    const items = [["home", "home"], ["tasks", "news"], ["batch", "batch"], ["works", "folder"], ["assets", "photo"], ...(user && user.role === "admin" ? [["admin", "folder"]] : [])];
     wb$("nav").innerHTML = `<div class="logo"><img class="wb-mark" alt="" src="{{MARK_DARK}}"><span>孢子AI</span></div>` +
       act("新建作品", "new", "primary new", "plus") +
-      ["home", "tasks", "batch", "works", "assets"].map((id, i) => (i === 2 ? '<hr class="navsep">' : '') + act(names[id], id, page === id ? "active" : "", ["home", "news", "batch", "folder", "photo"][i])).join("") +
+      items.map(([id, ic], i) => (i === 2 ? '<hr class="navsep">' : '') + act(names[id], id, page === id ? "active" : "", ic)).join("") +
       `<div class="foot">${user ? `已登录：${esc(user.username)}<br>${user.role === "admin" ? "管理员" : "成员"} · ${user.credits} 积分` : "未登录 · 登录后可保存作品与制作视频"}<br><button type="button" class="linkBtn" data-a="${user ? "acct" : "login"}">${user ? "账号 / 退出" : "登录 / 注册"}</button>${user && user.role === "admin" ? ` · <button type="button" class="linkBtn" data-a="wbopenlogs">运行日志</button>` : ""}</div>`;
   };
   const renderTop = function () {
@@ -235,7 +280,7 @@
   function renderPage() {
     if(page==='quick')return showQuick();
     if(page==="film")return refreshFilm();
-    const views = { home, batch: batchPage, assets, editor, works, tasks: hall };
+    const views = { home, batch: batchPage, assets, editor, works, tasks: hall, admin: adminPage };
     wb$("page").innerHTML = views[page]();
     if (page === "editor") { paint(); minis(); setscene(); }
   }
@@ -245,14 +290,15 @@
     stopFilm();
     if(k==='editor'&&mode===0)return openGeneration(sample);
     if(k==='film'&&!work)k='home';
+    if(k==='admin'&&(!user||user.role!=='admin')){toast('仅管理员可进入管理后台');k='home'}
     pause(); page = k;
     renderNav(); renderTop();
     renderPage();
     window.scrollTo(0, 0);
     if(k==='works'||k==='home')refreshList(k);
     if(k==='assets')loadAssets().then(()=>{if(page==='assets')renderPage()});
-    // 选题大厅每次进入都拉最新任务（后台雷达每天会进新任务）
-    if (k === "tasks") loadTasks().then(() => { if (page === "tasks") { renderNav(); renderTop(); renderPage(); } });
+    if(k==='tasks')loadAccess().then(()=>{if(page==='tasks'){renderNav();renderTop();renderPage()}});
+    if(k==='admin')loadAdmin().then(()=>{if(page==='admin')renderPage()});
   };
 
   let listTimer;
@@ -285,7 +331,7 @@
   works = function () {
     const list = user ? realProjects : [];
     const rows = list.map((p) => `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(p.name || "未命名工程")}</b><br><small>${p.output==='cover'?'封面':p.output==='carousel'?p.slides+' 页图文':(p.slides||0)+' 幕视频'} · ${esc(fmtTime(p.savedAt))}${p.headline1 ? " · " + E(p.headline1) : ""}</small></div><span class="pill">${p.legacy?"旧稿导入":p.job?(p.job.phase==="queued"?"排队中":"制作中"):(p.output&&p.output!=="video"?p.printVersion:p.delivered)===p.version?"可下载":p.error?"待重试":"草稿"}</span><button type="button" class="outline" data-a="wbopenproj:${esc(p.id)}">${p.quick?'查看作品':'继续编辑'}</button>${p.legacy?'':act('删除','wbdelproj:'+esc(p.id),'outline')}</div>`).join("");
-    return `<h1 class="title">我的作品</h1><div class="box">${rows || `<div class="fold">${user ? "还没有保存的作品。在首页输入选题或从选题大厅认领任务，生成后会自动保存在这里。" : "登录后查看你的作品。"}</div>`}</div>`;
+    return `<h1 class="title">我的作品</h1><div class="box">${rows || `<div class="fold">${user ? "还没有保存的作品。在首页输入选题，生成后会自动保存在这里。" : "登录后查看你的作品。"}</div>`}</div>`;
   };
   assets = function () {
     const lib=realAssets.map((id,i)=>`<div class="item"><img class="thumb" alt="" data-private="${esc(id)}"><div class="fill">个人素材 · ${i+1}</div>${act('作底图','wbUse:'+id,'outline small')}${act('作 Logo','wbLogo:'+id,'outline small')}${act('人物参考','wbPerson:'+id,'outline small')}${act('风格参考','wbStyle:'+id,'outline small')}</div>`).join('');
@@ -301,33 +347,16 @@
       <section class="box" style="margin-top:18px"><div class="between wrap"><h2>本次创作（底图和 Logo 会写入视频）</h2>${act("添加本地图片", "upload", "outline", "up")}</div>${mine || `<div class="fold">未添加本地素材。样片可直接用代码图形预览。</div>`}</section>`;
   };
   hall = function () {
-    const tabs = act("角度任务", "wbh0", hallTabReal === 0 ? "sel" : "") + act("爆料雷达", "wbh1", hallTabReal === 1 ? "sel" : "");
-    let html = `<div class="between wrap"><h1>选题大厅</h1><small>${taskTotal} 个可认领任务</small></div><div class="halltab">${tabs}</div>`;
-    if (hallTabReal === 1) {
-      if (user && user.role === "admin") {
-        return html + `<div class="box"><div class="between wrap"><h2>爆料雷达</h2>${act("打开完整雷达", "wbradar", "dark", "news")}</div><p class="subtle">爆料雷达保留原有全部能力（信源、筛选、角度发布、导入导出）。点击后在新版工作台内嵌入打开。</p></div>`;
-      }
-      return html + `<div class="box"><div class="fold">爆料雷达仅管理员可用。</div></div>`;
+    const unlocked = user && (access?.plan === "unlimited" || user.role === "admin");
+    let html = `<h1>爆款雷达</h1><p class="muted mb">持续抓取并提炼全网爆款情报：信源筛选、角度拆解、导出。解锁视频制作权益后可用。</p>`;
+    if (!user) return html + `<div class="box"><div class="fold">登录并解锁后可使用爆款雷达。</div><div class="row wrap">${act("登录 / 注册", "login", "primary")}</div></div>`;
+    if (!unlocked) {
+      const pending = access?.order && ["review", "more_info"].includes(access.order.state);
+      return html + `<div class="box"><div class="between wrap"><h2>爆款雷达 · 付费解锁</h2><span class="pill amber">未解锁</span></div>
+        <div class="fold">爆款雷达一次解锁、后续持续可用。${pending ? "你已提交核款申请，管理员核实到账后自动开通。" : "¥9.90 一次付费，解锁后视频制作不限条数，爆款雷达同时可用。"}</div>
+        <div class="row wrap">${act(pending ? "查看核款进度" : "立即解锁", "payview", "primary")}</div></div>`;
     }
-    const kw = (taskFilter.q || "").trim().toLowerCase();
-    const list = realTasks.filter((t) => {
-      if (taskFilter.topic && t.topic !== taskFilter.topic) return false;
-      if (kw && ![t.title, t.angleTitle, t.sourceName, t.summary].join(" ").toLowerCase().includes(kw)) return false;
-      return true;
-    });
-    const shown = list.slice(0, 60);
-    const rows = shown.map((t) => `<div class="item" style="display:block">
-      <div class="between wrap"><div class="row wrap"><span class="pill">${t.topic === "bci" ? "脑机接口" : "AI 生命科学"}</span><span class="pill ${t.tier ? "" : "amber"}">${esc(t.tier || "待认领")}</span><small>${esc(t.sourceName || "")} · ${esc(t.date || "")} · 奖励 ${t.reward || 0} 积分</small></div>${act("认领任务", "wbclaim:" + t.id, "outline small")}</div>
-      <p style="margin:8px 0 4px"><b class="fill" style="font-size:16px">${E(t.title)}</b></p>
-      ${t.angleTitle ? `<p class="muted" style="margin:0 0 6px">角度：${E(t.angleTitle)}</p>` : ""}
-      ${t.locked ? `<div class="fold">入盟后可查看爆料摘要与角度细节（当前仅显示公开信息）</div>` : `<div class="fold"><p>${E(t.summary || "")}</p>${t.angle ? `<small>反差：${E(t.angle.contrast || "")}　受众：${E(t.angle.audience || "")}${t.angle.risk ? "　注意：" + E(t.angle.risk) : ""}</small>` : ""}</div>`}
-      <div class="row wrap" style="margin-top:8px">${act("生成视频", "wbgen:" + t.id, "dark small", "play")}</div>
-    </div>`).join("");
-    return html + `<div class="box">
-      <div class="between wrap"><h2>可认领任务</h2><small>${list.length} 个结果${list.length > 60 ? " · 显示前 60 条" : ""}${!user ? " · 登录并入盟后可见摘要" : ""}</small></div>
-      <div class="rfilters"><select id="wbTaskTopic" aria-label="方向"><option value="">全部方向</option><option value="bci" ${taskFilter.topic === "bci" ? "selected" : ""}>脑机接口</option><option value="life" ${taskFilter.topic === "life" ? "selected" : ""}>AI 生命科学</option></select><input id="wbTaskKw" type="search" placeholder="搜标题、角度或信源" value="${esc(taskFilter.q || "")}" /></div>
-      ${rows || `<div class="fold">没有匹配的任务，换个筛选条件试试。</div>`}
-    </div>`;
+    return html + `<div class="box"><div class="between wrap"><h2>爆料雷达</h2>${act("打开完整雷达", "wbradar", "dark", "news")}</div><p class="subtle">爆款雷达保留原有全部能力（信源、筛选、角度发布、导入导出）。点击后在新版工作台内嵌入打开。</p></div>`;
   };
   batchPage = function () {
     if (!Array.isArray(batch)) batch = [];
@@ -339,9 +368,17 @@
     if(batch.some(r=>r.id&&['已排队','制作中'].includes(r.status)))batchTimer=setTimeout(async()=>{await loadProjects();if(page==='batch')renderPage()},2500);
     const done = batch.filter((x) => x.status === "已完成").length, stale=batch.length&&batchTopic!==String(draft||"").trim();
     return `<h1>批量制作</h1><p class="muted mb">输入一个选题，自动拆成多个解读角度，每个角度各出一条视频。可选 1 到 20 条，关闭页面后后台继续处理。</p>
-      <div class="box"><div class="between"><b>短视频　·　约 ${speed===9?12:15} 秒　·　${videoStyle==='mini'?'极简卡片':videoStyle==='classic'?'经典图解':'智能直写'}　·　${ref.length} 份素材</b>${act("设置素材", "assets", "outline small")}</div>
+      <div class="box"><div class="between wrap"><b>短视频　·　约 ${speed===9?12:15} 秒　·　${videoStyle==='mini'?'极简卡片':videoStyle==='classic'?'经典图解':'智能直写'}　·　${ref.length} 份素材${homeImg||opts().background?' · 已选底图':''}${opts().logo?' · 已选 Logo':''}</b>${act("添加素材 / Logo", "assets", "outline small", "plus")}</div>
+      <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}<select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select></div></div>
       <textarea class="entry" rows="5" id="draft" aria-label="选题">${E(draft)}</textarea>
-      <div class="row wrap"><label class="batchCount">生成条数 <select id="batchCount" aria-label="生成条数">${Array.from({length:20},(_,i)=>i+1).map(n=>`<option ${n===batchCount?'selected':''} value="${n}">${n} 条</option>`).join("")}</select></label>${searchControl()}${act(batchAnglesBusy?'正在拆解…':'拆解角度','wbBatchAngles','outline')}${act('试做首条','wbBatchCheck','outline')}${act(batch.length&&!stale?`全部生成 · ${batch.length} 条`:'拆解并全部生成','wbBatchAll','primary')}</div></div>
+      <div class="row wrap"><label class="batchCount">生成条数 <select id="batchCount" aria-label="生成条数">${Array.from({length:20},(_,i)=>i+1).map(n=>`<option ${n===batchCount?'selected':''} value="${n}">${n} 条</option>`).join("")}</select></label>${searchControl()}${act(batchAnglesBusy?'正在拆解…':'拆解角度','wbBatchAngles','outline')}${act('试做首条','wbBatchCheck','outline')}${act(batch.length&&!stale?`全部生成 · ${batch.length} 条`:'拆解并全部生成','wbBatchAll','primary')}</div>
+      <details class="extras" ${direction||artDirection||aiPlate||ref.some(x=>x.role>=2)?'open':''}><summary>更多选项（创作要求 / 封面风格 / 素材）</summary>
+      <input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求，会附加到每个角度" value="${esc(direction)}">
+      <input class="field" id="artDirection" maxlength="360" aria-label="封面风格" value="${esc(artDirection)}" placeholder="封面风格，例如，微距摄影，暖色逆光">
+      <label><input id="aiPlate" type="checkbox" ${aiPlate?'checked':''}> 没有底图时，用 MiniMax 另生成一张无字底图</label><br>
+      ${ref.some(x=>x.role>=2)?`<label><input id="useReference" type="checkbox" ${useReference?'checked':''}> 我有授权，同意将最后一张人物或风格参考图发给 MiniMax 制作封面</label>`:'<small>可添加人物或风格参考图，Logo 会原样叠加</small>'}
+      </details>
+      <input type="file" accept="image/png,image/jpeg,image/webp" hidden id="fxHomeFile"></div>
       ${batch.length ? `<div class="box" style="margin-top:18px"><div class="between"><h2>${E(batchTopic)}　·　${batch.length} 个角度</h2><small>已完成 ${done}${stale?'　·　选题已改动，重新拆解后生效':''}</small></div>${batch.map((r, i) => `<div class="item"><small>${String(i + 1).padStart(2,'0')}</small><div class="fill"><b>${E(r.name)}</b><br><small>${E(r.angle || "")}</small>${r.note?`<br><small>${E(r.note)}</small>`:''}</div><span class="pill ${r.status === "失败" ? "amber" : ""}">${r.status}</span><button type="button" class="outline small" data-a="${r.id?'wbopenproj:'+esc(r.id):'wbBatchGen:'+i}">${r.id?'查看':'生成'}</button></div>`).join("")}</div>` : ""}`;
   };
   studioRights = function () {
@@ -431,7 +468,7 @@
     sendingBatch=true;
     try{
       const rows=await resolveAngles(),topic=String(draft||"").trim();
-      const data={web:online,direction:'',...artOptions(),slides:Array.from({length:speed/3},blank)};
+      const data={web:online,direction,...artOptions(),style:videoStyle,slides:Array.from({length:speed/3},blank)};
       const images={bg:homeImg||opts().background,logo:opts().logo,reference:useReference?ref.filter(x=>x.role>=2).at(-1)?.img:null};
       const list=rows.map(r=>({brief:topic,direction:angleDirection(r),name:r.name}));
       const fingerprint=JSON.stringify([list,data,images.bg?.src,images.logo?.src,images.reference?.src]);
@@ -475,10 +512,10 @@
       else if (id === "sample") { linkedBrief = null; brief = sample; go("home"); }
       else if (id === "clear") { linkedBrief = null; brief = ""; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
       else if (id === "start") await handleStart();
-      else if (id === "rdhere") { hallTabReal = user && user.role === "admin" ? 1 : 0; go("tasks"); if (!(user && user.role === "admin")) toast("爆料雷达仅管理员可用，已显示公开选题"); }
+      else if (id === "rdhere") go("tasks");
       else if (id === "wbh0") { hallTabReal = 0; go("tasks"); }
       else if (id === "wbh1") { hallTabReal = 1; go("tasks"); }
-      else if (id === "wbradar") openStudioFrame("/classic?embed=1&view=radar");
+      else if (id === "wbradar") { if (!(user && (access?.plan === "unlimited" || user.role === "admin"))) return toast("解锁后可用爆款雷达"); openStudioFrame("/classic?embed=1&view=radar"); }
       else if (id.startsWith("wbclaim:")) await claimTask(id.slice(8));
       else if (id.startsWith("wbgen:")) await genTask(id.slice(6));
       else if (id.startsWith("wbopenproj:")) await openProject(id.slice(11));
@@ -500,6 +537,7 @@
       else if (/^del[0-9]+$/.test(id)) { const gone = ref.splice(+id.slice(3), 1)[0]; if (gone?.url) URL.revokeObjectURL(gone.url); go("assets"); }
       else if (id === "wbcloseframe") await closeStudioFrame();
       else if (id === "wbopenlogs") openLogs();
+      else if (id === "wbAdminRefresh") { await loadAdmin(); if (page === "admin") renderPage(); }
       else if (id === "wbsamplegen") {
         const d=BitFilm.example(speed);d.title=titles[title];
         d.slides.forEach((v,i)=>{const j=speed===9&&i===2?3:i;if(JSON.stringify(shots[j])!==JSON.stringify(LetterMovie.shots[j])){v.head=shots[j].lines.join("\n");v.body=shots[j].copy}});
@@ -763,7 +801,7 @@
     const w=work;
     try{
       if(k==='fxHome')return wb$('fxHomeFile').click();
-      if(k==='fxHomeClear'){homeImg=null;return go('home')}
+      if(k==='fxHomeClear'){homeImg=null;return go(page==='batch'?'batch':'home')}
       if(k==='fxPlay')return playFilm();
       if(k==='fxPick')return wb$('fxFile').click();
       if(k==='fxRetryCover'&&w&&!w.job&&!w.busy){
@@ -820,7 +858,7 @@
     if(!['fxFile','fxHomeFile'].includes(x.id)||!x.files[0])return;
     try{
       const img=await localImage(x.files[0]);
-      if(x.id==='fxHomeFile'){homeImg=img;go('home');return}
+      if(x.id==='fxHomeFile'){homeImg=img;go(page==='batch'?'batch':'home');return}
       work.images.bg=img;delete work.draft.bg;work.undo=null;changed(work);refreshFilm();
     }catch(err){toast(err.message)}
   });
@@ -973,7 +1011,7 @@
         <div class="fill"><b>${hasCover?'封面 · 1080 × 1920':'封面待生成'}</b><br>
         <small>${hasCover?(q.coverMode==='MINIMAX'?esc(q.coverModel)+' · 发布前请核对图中文字':'旧版封面，可用 MiniMax 重绘'):''}</small>
         ${q.coverIssue?'<p role="alert">'+(hasCover?'重绘未完成，已保留原图。':'')+esc(q.coverIssue)+'</p>':''}
-        <input class="field" id="redraw" value="${esc(q.coverIssue?q.redraw||'':'')}" aria-label="重绘要求" maxlength="360" placeholder="只改封面，例如，主体放大，标题分两行">
+        <input class="field" id="redraw" value="${esc(q.coverIssue?q.redraw||'':'')}" aria-label="重绘要求" maxlength="360" placeholder="只改封面，例如：标题改成「新标题」、主体放大、标题分两行">
         ${hasCover?act('切换预览','fastPreview','small'):''}${act(hasCover?'重新生成封面':'补做封面','fastVariant','small')}</div></div>
       ${d.alternatives?.length?'<details><summary>更多发布标题</summary>'+d.alternatives.map((t,i)=>'<p>'+esc(t)+act('复制','fastTitle'+i,'small')+'</p>').join('')+'</details>':''}
       <div class="reply"><b>哪里想再改改？</b><textarea id="fastText" maxlength="1000" placeholder="比如，只改第二幕，用生活中的例子解释。">${esc(q.note||'')}</textarea><div class="between wrap"><small>AI 导演 · 保留当前作品</small><button data-a="fastRevise" class="dark" ${q.busy?'disabled':''}>${q.busy?'正在修改…':'修改并生成'}</button></div></div>

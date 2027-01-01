@@ -118,7 +118,7 @@ const $=id=>document.getElementById(id),E=v=>String(v).replace(/[&<>"']/g,k=>({'
 const ico={home:'M3 10 12 3l9 7v11h-6v-7H9v7H3z',plus:'M4 12h16M12 4v16',batch:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',folder:'M3 6V4h7l3 3h8v13H3V6z M3 10h18',photo:'M3 3h18v18H3z M3 17l6-6 5 5 3-3 4 4 M16 8h.1',news:'M4 3h16v18H4zM8 7h8m-8 5h8m-8 5h5',play:'M5 3l15 9-15 9z',next:'M3 12h17m-7-7 7 7-7 7',edit:'M4 20l5-1L21 7l-4-4L5 15z M13 7l4 4',pause:'M8 4v16M16 4v16',up:'M12 17V3m-6 6 6-6 6 6M3 16v5h18v-5',down:'M12 3v13m-5-5 5 5 5-5M3 17v4h18v-4'};
 function icon(n){return '<svg aria-hidden="true" class="ico" viewBox="0 0 24 24"><path d="'+ico[n]+'"/></svg>'}
 const act=(v,id,cl='',i='')=>'<button class="'+cl+'" data-a="'+id+'">'+(i?icon(i):'')+v+'</button>';
-const names={home:'创作首页',batch:'批量制作',works:'我的作品',assets:'素材库',tasks:'选题大厅',editor:'分镜编辑'};let page='home',mode=0,modes=['短视频','图文轮播','封面'],speed=12,videoStyle='auto',sec=1.86,cur=0,playing=false,raf,ref=[],batch=[],titles=['键盘没动，字从哪儿来？','电脑怎么认出大脑的“笔迹”？','每分钟 90 个字符，靠的是手写'],title=0;
+const names={home:'创作首页',batch:'批量制作',works:'我的作品',assets:'素材库',tasks:'爆款雷达',editor:'分镜编辑',admin:'管理后台'};let page='home',mode=0,modes=['短视频','图文轮播','封面'],speed=12,videoStyle='auto',sec=1.86,cur=0,playing=false,raf,ref=[],batch=[],titles=['键盘没动，字从哪儿来？','电脑怎么认出大脑的“笔迹”？','每分钟 90 个字符，靠的是手写'],title=0;
 
 const sample='一位手部瘫痪的参与者尝试手写。电极记录运动皮层活动，算法解码为文字。他的输入速度达到每分钟 90 个字符。';
 let brief=sample, shots=structuredClone(LetterMovie.shots),demoBatch=['脑机接口如何认出手写字母？','一张眼底照片能告诉我们什么？','同一组数据，换个分母会怎样？'],draft=demoBatch.join('\n'), timer;
@@ -252,7 +252,7 @@ document.addEventListener('input',e=>{let x=e.target;if(x.id==='brief'){brief=x.
 if(x.id==='draft'){if(batchSources.length){batchSources=[];x.closest('.box').querySelector('.sourceLine')?.remove();notice('文本列表已改，请重新关联出处。')}draft=x.value;batch=[];let old=x.closest('.box').nextElementSibling;if(old)old.remove()}
 if(x.id==='seek'){pause();sec=+x.value;cur=Math.floor(sec/3);setscene();paint()}
 if(x.id==='copy'||x.id==='lines'){pause();if(x.id==='copy')shots[cur].copy=x.value;else{let v=x.value.split('\n');shots[cur].lines=[v[0],v.slice(1).join('')]}paint();minis()}});
-document.addEventListener('change',async e=>{let x=e.target;if(x.id==='speed'){speed=+x.value;batch=[]}if(x.id==='videoStyle'){videoStyle=x.value;batch=[]}
+document.addEventListener('change',async e=>{let x=e.target;if(x.id==='speed'){speed=+x.value;if(page!=='batch')batch=[]}if(x.id==='videoStyle'){videoStyle=x.value;if(page!=='batch')batch=[]}
 if(x.id==='titles'){title=+x.value;paint()}
 if(x.dataset.ref!=null){ref[+x.dataset.ref].role=+x.value;batch=[]}
 if(x.id==='pick'){for(const f of x.files){if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>10*1024*1024){notice('请使用 10 MB 内的 PNG、JPG 或 WebP 图片');continue}const img=new Image(),url=URL.createObjectURL(f);img.src=url;try{await img.decode();ref.push({img,name:f.name,role:ref.length?1:0,url});batch=[]}catch{URL.revokeObjectURL(url);notice('文件解码失败')}}x.value='';go('assets')}});

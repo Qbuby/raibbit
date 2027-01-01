@@ -22,9 +22,13 @@ const active=new Map(), locks=new Set(), agents=new Set();
 const printWorker=fileURLToPath(new URL('./print-worker.mjs',import.meta.url));
 const print=promisify(execFile);
 const worker=fileURLToPath(new URL('./film-worker.mjs',import.meta.url));
-// Hyperframes renders are serialized across the whole service: each one drives a headless
-// browser and ffmpeg, and two at once would fight over 2 vCPU and 3 GB.
-let renderChain=Promise.resolve();
+// A batch of up to 20 angles runs a few works at once: LLM writing and image generation wait
+// on the network, while Hyperframes renders are CPU-bound. Two renders at a time fit the
+// 2 vCPU / 3 GB host; everything else can overlap around them.
+const MAX_JOBS=Math.max(1,Number(process.env.RAIBBIT_JOBS)||4);
+const MAX_OWNER=Math.max(1,Number(process.env.RAIBBIT_OWNER_JOBS)||3);
+const RENDER_SLOTS=Math.max(1,Number(process.env.RAIBBIT_RENDER_SLOTS)||2);
+let renderActive=0;const renderQueue=[];
 function encode(args,job,onEvent){
   const run=()=>new Promise((ok,bad)=>{
     let buf='';
@@ -39,9 +43,35 @@ function encode(args,job,onEvent){
     };
     child.stdout.on('data',d=>{buf+=d;let k;while((k=buf.indexOf('\n'))>=0){handle(buf.slice(0,k));buf=buf.slice(k+1)}});
   });
-  const p=renderChain.then(run);
-  renderChain=p.catch(()=>{});
-  return p;
+  return new Promise((ok,bad)=>{
+    const start=()=>{
+      renderActive++;
+      run().then(v=>ok(v),e=>bad(e)).finally(()=>{renderActive--;const next=renderQueue.shift();if(next)next()});
+    };
+    if(renderActive<RENDER_SLOTS)start();else renderQueue.push(start);
+  });
+}
+// "把标题改成'…'" typed into the cover box is a cover-title edit, not just a style hint.
+function splitCoverRedraw(text){
+  const s=String(text||'').trim();if(!s||!/标题/.test(s))return {title:'',rest:s};
+  const quoted=/[“"'「『]([^”"'」』]{2,40})[”"'」』]/.exec(s);
+  if(quoted){
+    const rest=(s.slice(0,quoted.index)+s.slice(quoted.index+quoted[0].length)).replace(/^\s*(?:把|将)?(?:封面)?(?:大)?标题\s*(?:改成|改为|换成|替换成|变成|写成|用)\s*[：:]?\s*/,'').replace(/^[，,。；;\s]+|[，,。；;\s]+$/g,'');
+    return {title:quoted[1],rest};
+  }
+  const m=/(?:把|将)?(?:封面)?(?:大)?标题\s*(?:改成|改为|换成|替换成|变成|写成|用)\s*[：:]?\s*(.+)$/.exec(s);
+  if(!m)return {title:'',rest:s};
+  return {title:m[1].replace(/[。.!！]+$/,'').trim(),rest:s.slice(0,m.index).trim()};
+}
+function coverLines(text){
+  const t=String(text||'').replace(/\s+/g,' ').trim(),chars=Array.from(t);
+  check(chars.length>=2,'封面标题太短');
+  check(chars.length<=24,'封面标题最多 24 字，请缩短');
+  if(t.includes('\n')||chars.length<=10)return t;
+  const mid=chars.length/2;let best=-1,score=1e9;
+  for(let i=2;i<chars.length-2;i++)if('，,：:；;、！!？?。.'.includes(chars[i])){const d=Math.abs(i+1-mid);if(d<score){score=d;best=i}}
+  if(best<0||score>mid*.7)return t;
+  return chars.slice(0,best+1).join('')+'\n'+chars.slice(best+1).join('');
 }
 export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoAccess,projects}){
   return async function studio(req,res,url){
@@ -76,7 +106,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       const mine=[...active.values()].filter(j=>j.owner===u.id);
       const busy=()=>[...active.values()].filter(j=>j.phase!=='queued'&&j!==job);
       // A batch may queue up to 20 angles for one account on top of its ordinary work.
-      check(active.size<44&&(enqueue?mine.length<24:!mine.length),'已有任务在制作，请稍后重试',429);
+      check(active.size<60&&mine.length<30,'已有较多任务在制作，请稍后重试',429);
       if(!coverOnly&&(video?d.delivered:d.printVersion)===d.version&&!writing)return status(d);
       const w={ownerId:u.id,rootId:d.rootId};
       const rights=videoAccess.info(u);
@@ -99,8 +129,8 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       (async()=>{
         let success=false;
         try{
-          const earlier=[...active.values()].slice(0,[...active.keys()].indexOf(id)).filter(j=>j.owner===u.id);
-          while(busy().length>=2||earlier.some(j=>[...active.values()].includes(j)))await new Promise(resolve=>setTimeout(resolve,350));
+          // Up to MAX_JOBS works run at once (MAX_OWNER per account); the rest wait in queue.
+          while(busy().length>=MAX_JOBS||busy().filter(j=>j.owner===u.id).length>=MAX_OWNER)await new Promise(resolve=>setTimeout(resolve,300));
           job.phase=writing?'research':'cover';
           if(writing){
             const next=await plan(d.seed,{phase:v=>job.phase=v,report});
@@ -141,7 +171,9 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
           }
           if(!coverOnly&&d.output==='carousel'){d.printVersion=d.version;report('pages',{code:'OK'});}
           await put(file(id),d);
-          if(coverOnly||!video)return;
+          // A reprint on a delivered video also re-renders the film so its cover frame matches.
+          const reprintVideo=coverOnly&&video&&d.delivered===d.version&&!d.coverIssue;
+          if(!video||(coverOnly&&!reprintVideo))return;
           job.phase='rendering';
           r=videoAccess.reserve(u,w);
           check(r.kind!=='payment_required','请解锁更多作品或返修首条',402);
@@ -157,12 +189,8 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
           report(job.phase,{code:reason});
           if(e.trace&&!d.delivered&&!d.printVersion)d.draft.provenance=e.trace;
           console.error('[studio]',id,job.phase,reason);
-          if(coverOnly){
-            await put(file(id),{...d,coverIssue:'重绘中断，原有文件已保留。请检查制作日志。',reason});
-            return;
-          }
           if(job.phase!=='rendering'){
-            await put(file(id),{...d,reason,error:job.phase==='cover'?'图像处理异常，分镜已保存。请查看制作日志后重试。':e.status?e.message:'脚本未生成，请重试。'});
+            await put(file(id),{...d,coverIssue:coverOnly?'重绘中断，原有文件已保留。请检查制作日志。':d.coverIssue,reason,error:coverOnly?d.error:job.phase==='cover'?'图像处理异常，分镜已保存。请查看制作日志后重试。':e.status?e.message:'脚本未生成，请重试。'});
             return;
           }
           await put(file(id),{...d,error:'合成失败，草稿和上次成片已保留。请检查字体、画面和编码服务后重试。'});
@@ -171,7 +199,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
             if(r?.kind==='trial')videoAccess.conclude(u,{...w,terminal:true,activeJobs:0,hasDeliverable:success},r.ticket,success?'validated_video':'failed');
           }finally{
             active.delete(id);
-            await Promise.all([...[input,tmp,...(success&&d.delivered?[mp4(d.delivered)]:[])].map(f=>rm(f,{force:true})),rm(input+'.proj',{recursive:true,force:true})]);          }
+            await Promise.all([...[input,tmp,...(success&&d.delivered&&d.delivered!==d.version?[mp4(d.delivered)]:[])].map(f=>rm(f,{force:true})),rm(input+'.proj',{recursive:true,force:true})]);          }
         }
       })().catch(e=>console.error('[studio]',e.message));
       return {...status(d),error:''};
@@ -214,8 +242,10 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       const items=[];
       for(const [i,row] of rows.entries()){
         const brief=typeof row==='string'?row:row.brief,angle=typeof row==='string'?'':String(row.direction||'').slice(0,1000),name=typeof row==='string'?'':String(row.name||'').slice(0,24);
+        const extra=String(draft?.direction||'').trim();
+        const direction=[angle,extra].filter(Boolean).join(' 补充要求：').slice(0,1000);
         const key=createHash('sha256').update(requestId+'/'+i).digest('hex').slice(0,24);
-        try{items.push(await submit({draft:{...draft,brief,direction:angle||draft.direction,angle:name},requestId:key},requestId))}
+        try{items.push(await submit({draft:{...draft,brief,direction,angle:name},requestId:key},requestId))}
         catch(e){items.push({error:e.status?e.message:'提交失败，请稍后重试'})}
       }
       return answer({items},202);
@@ -295,7 +325,15 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       if(action==='reprint'&&method==='POST'){
         check(d.delivered===d.version||d.printVersion===d.version||(d.output==='cover'&&d.planned),'请先完成分镜');
         check(Number(payload.coverRevision||0)===(d.coverRevision||0),'封面已更新，请刷新后重试',409);
-        return answer(await launch(d,false,false,true,String(payload.redraw||'').trim().slice(0,360)),202);
+        let redraw=String(payload.redraw||'').trim().slice(0,360),next=d;
+        const parsed=splitCoverRedraw(redraw);
+        if(parsed.title){
+          const cover=coverLines(parsed.title);
+          next={...d,draft:{...d.draft,cover},savedAt:new Date().toISOString()};
+          redraw=parsed.rest;
+          await put(file(id),next);
+        }
+        return answer(await launch(next,false,false,true,redraw),202);
       }
       if(action==='replan'&&method==='POST'){
         check(d.seed?.brief,'仅支持从选题生成的作品');

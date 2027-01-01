@@ -102,8 +102,8 @@
       return;
     }
     // 爆料雷达只有管理员能进：非管理员的浏览器里不该存在摘要数据
-    if (v === "radar" && !window.RaibbitAuth?.isAdmin?.()) {
-      toast("爆料雷达只有管理员可用", "info");
+    if (v === "radar" && !window.RaibbitAuth?.canRadar?.()) {
+      toast("爆款雷达需付费解锁后使用", "info");
       v = "tasks";
     }
     store.view = v;
@@ -1244,7 +1244,7 @@ ${USER_SCHEMA}
 
     // 雷达卡片「送文案工坊」
     window.addEventListener("radar:toWorkshop", (e) => {
-      if (!window.RaibbitAuth?.isAdmin?.() || !e.detail) return;
+      if (!window.RaibbitAuth?.canRadar?.() || !e.detail) return;
       // 不把雷达自主作品作为先前认领的任务提交。
       window.RaibbitAuth.clearCurrent?.();
       setItem(e.detail);
