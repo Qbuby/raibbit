@@ -690,7 +690,7 @@
       <fieldset ${w.busy?'disabled':''} class="studioFields">
       <section class="box director">${w.job?'<small>成片正在合成。可以继续提要求，修改将用于下一版。</small>':''}<div class="between"><b>AI 导演</b><select aria-label="修改范围" id="fxScope">${option(w.single?'one':'all','all','整条视频')}${option(w.single?'one':'all','one','只改第 '+(w.i+1)+' 幕')}</select></div>
       ${w.history.length?'<details '+(w.proposal?'open':'')+'><summary>对话记录</summary>'+w.history.map(a=>'<p><b>'+esc(a.who)+'</b>　'+esc(a.text)+'</p>').join('')+'</details>':''}
-      <textarea rows="2" id="fxPrompt" aria-label="导演要求" maxlength="1000" placeholder="例如：第一幕用一个生活里的反常识问题，最后一句回答它。">${esc(w.ask)}</textarea>
+      <textarea rows="2" id="fxPrompt" aria-label="导演要求" maxlength="1000" placeholder="例如：第一幕用一个生活里的反常识问题，最后一句回答它；也可直接补充出处、事实和要强调的重点。">${esc(w.ask)}</textarea>
       <div class="between wrap"><small>会将原文、分镜及近几轮对话交给已配置的模型。</small><div>${w.undo?act('撤销上次修改','fxUndo','outline small'):''} ${act('发送要求','fxAsk','dark small')}</div></div>
       ${w.proposal?`<div class="diff">${changes.map(([k,a,b])=>'<p><b>'+k+'</b>　<del>'+esc(a)+'</del> → '+esc(b)+'</p>').join('')}${act('应用修改','fxApply','primary small')}${act('放弃','fxDrop','outline small')}</div>`:''}</section>
       </fieldset><fieldset ${busy?'disabled':''} class="studioFields">
@@ -1014,7 +1014,7 @@
         <input class="field" id="redraw" value="${esc(q.coverIssue?q.redraw||'':'')}" aria-label="重绘要求" maxlength="360" placeholder="只改封面，例如：标题改成「新标题」、主体放大、标题分两行">
         ${hasCover?act('切换预览','fastPreview','small'):''}${act(hasCover?'重新生成封面':'补做封面','fastVariant','small')}</div></div>
       ${d.alternatives?.length?'<details><summary>更多发布标题</summary>'+d.alternatives.map((t,i)=>'<p>'+esc(t)+act('复制','fastTitle'+i,'small')+'</p>').join('')+'</details>':''}
-      <div class="reply"><b>哪里想再改改？</b><textarea id="fastText" maxlength="1000" placeholder="比如，只改第二幕，用生活中的例子解释。">${esc(q.note||'')}</textarea><div class="between wrap"><small>AI 导演 · 保留当前作品</small><button data-a="fastRevise" class="dark" ${q.busy?'disabled':''}>${q.busy?'正在修改…':'修改并生成'}</button></div></div>
+      <div class="reply"><b>哪里想再改改？</b><textarea id="fastText" maxlength="1000" placeholder="比如，只改第二幕，用生活中的例子解释；也可直接补充出处、事实和要强调的重点。">${esc(q.note||'')}</textarea><div class="between wrap"><small>AI 导演 · 保留当前作品</small><button data-a="fastRevise" class="dark" ${q.busy?'disabled':''}>${q.busy?'正在修改…':'修改并生成'}</button></div></div>
       <div id="fastMsg" role="status">${esc(q.message||'')}</div>
       ${d.provenance?.mode==='editorial'?'<small>模型未交付完整脚本，本条采用已审校的专题素材。</small>':''}
       ${d.provenance?.mode==='extract'?'<small>模型未交付完整脚本，本条使用原文摘编。</small>':''}
