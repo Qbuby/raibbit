@@ -337,12 +337,12 @@
     }
     clearTimeout(batchTimer);
     if(batch.some(r=>r.id&&['已排队','制作中'].includes(r.status)))batchTimer=setTimeout(async()=>{await loadProjects();if(page==='batch')renderPage()},2500);
-    const ok = batch.filter((x) => x.status === "已完成").length;
-    return `<h1>批量制作</h1><p class="muted mb">每行一个选题，可先试做首条。解锁后可一次提交最多 12 条，关闭页面后后台继续处理。</p>
+    const done = batch.filter((x) => x.status === "已完成").length, stale=batch.length&&batchTopic!==String(draft||"").trim();
+    return `<h1>批量制作</h1><p class="muted mb">输入一个选题，自动拆成多个解读角度，每个角度各出一条视频。可选 1 到 20 条，关闭页面后后台继续处理。</p>
       <div class="box"><div class="between"><b>短视频　·　约 ${speed===9?12:15} 秒　·　${videoStyle==='mini'?'极简卡片':videoStyle==='classic'?'经典图解':'智能直写'}　·　${ref.length} 份素材</b>${act("设置素材", "assets", "outline small")}</div>
-      <textarea class="entry" rows="5" id="draft" aria-label="批量选题">${E(draft)}</textarea>
-      <div class="row wrap">${searchControl()}${act("试做首条", "wbBatchCheck", "outline")}${act('全部生成','wbBatchAll','primary')}</div></div>
-      ${batch.length ? `<div class="box" style="margin-top:18px"><div class="between"><h2>本批次 · ${batch.length} 条</h2><small>已完成 ${ok}</small></div>${batch.map((r, i) => `<div class="item"><small>0${i + 1}</small><div class="fill">${E(r.name)}<br><small>${E(r.note || "")}</small></div><span class="pill ${r.status === "失败" ? "amber" : ""}">${r.status}</span><button type="button" class="outline small" data-a="${r.id?'wbopenproj:'+esc(r.id):'wbBatchGen:'+i}">${r.id?'查看':'生成'}</button></div>`).join("")}</div>` : ""}`;
+      <textarea class="entry" rows="5" id="draft" aria-label="选题">${E(draft)}</textarea>
+      <div class="row wrap"><label class="batchCount">生成条数 <select id="batchCount" aria-label="生成条数">${Array.from({length:20},(_,i)=>i+1).map(n=>`<option ${n===batchCount?'selected':''} value="${n}">${n} 条</option>`).join("")}</select></label>${searchControl()}${act(batchAnglesBusy?'正在拆解…':'拆解角度','wbBatchAngles','outline')}${act('试做首条','wbBatchCheck','outline')}${act(batch.length&&!stale?`全部生成 · ${batch.length} 条`:'拆解并全部生成','wbBatchAll','primary')}</div></div>
+      ${batch.length ? `<div class="box" style="margin-top:18px"><div class="between"><h2>${E(batchTopic)}　·　${batch.length} 个角度</h2><small>已完成 ${done}${stale?'　·　选题已改动，重新拆解后生效':''}</small></div>${batch.map((r, i) => `<div class="item"><small>${String(i + 1).padStart(2,'0')}</small><div class="fill"><b>${E(r.name)}</b><br><small>${E(r.angle || "")}</small>${r.note?`<br><small>${E(r.note)}</small>`:''}</div><span class="pill ${r.status === "失败" ? "amber" : ""}">${r.status}</span><button type="button" class="outline small" data-a="${r.id?'wbopenproj:'+esc(r.id):'wbBatchGen:'+i}">${r.id?'查看':'生成'}</button></div>`).join("")}</div>` : ""}`;
   };
   studioRights = function () {
     return `<div class="license"><div><b>${esc(accessLabel())}</b><br><small>图文或封面预览，切换至短视频可编辑完整分镜。</small></div><div class="row wrap">${act("切换到短视频", "wbsamplegen", "dark small")}</div></div>`;
@@ -406,34 +406,50 @@
     if(mode===0&&access?.plan!=="unlimited"&&access?.trialState==="used")return openPayment();
     if(page==='home')await openGeneration(brief);
   }
-  let batchTimer,sendingBatch=false,batchKey='',batchFingerprint='';
+  let batchTimer,sendingBatch=false,batchKey='',batchFingerprint='',batchCount=4,batchTopic='',batchAnglesBusy=false;
+  // One topic becomes up to 20 works; each work gets the same topic and its own angle as the
+  // creative direction, so the evidence base stays shared while the stories differ.
+  const angleDirection=r=>'只做这一个角度「'+r.name+'」：'+r.angle+' 不要展开其他角度。';
+  async function resolveAngles(force=false){
+    const topic=String(draft||"").trim();
+    if(!topic)throw Error('先填写一个选题');
+    if(!user)throw Error('请先登录');
+    if(!force&&batch.length&&batchTopic===topic&&batch.length===batchCount&&!batch.some(r=>r.id))return batch;
+    batchAnglesBusy=true;if(page==='batch')renderPage();
+    try{
+      const r=await api('/angles',{brief:topic,count:batchCount,direction});
+      batch=(r.angles||[]).map((a,i)=>({id:'',name:a.title,angle:a.brief,status:i===0?'待试做':'待处理',note:i===0?'点击「试做首条」看效果，解锁后可全部生成':''}));
+      if(!batch.length)throw Error('没有拆出可用的角度，请重试');
+      batchTopic=topic;
+      return batch;
+    }finally{batchAnglesBusy=false;if(page==='batch')renderPage()}
+  }
   async function batchAll(){
     if(!user)return returnAfterLogin(batchAll);
     if(sendingBatch)return;
-    await loadAccess();if(access?.plan!=='unlimited')return openPayment();
-    const rows=draft.split(/\n/).map(v=>v.trim()).filter(Boolean);
-    if(!rows.length||rows.length>12||rows.length!==new Set(rows).size)return toast('请输入 1 至 12 条不同选题');
-    if(sendingBatch)return;
+    await loadAccess();if(access?.plan!=="unlimited")return openPayment();
     sendingBatch=true;
     try{
-      const data={web:online,direction,...artOptions(),slides:Array.from({length:speed/3},blank)};
+      const rows=await resolveAngles(),topic=String(draft||"").trim();
+      const data={web:online,direction:'',...artOptions(),slides:Array.from({length:speed/3},blank)};
       const images={bg:homeImg||opts().background,logo:opts().logo,reference:useReference?ref.filter(x=>x.role>=2).at(-1)?.img:null};
-      const fingerprint=JSON.stringify([rows,data,images.bg?.src,images.logo?.src,images.reference?.src]);
+      const list=rows.map(r=>({brief:topic,direction:angleDirection(r),name:r.name}));
+      const fingerprint=JSON.stringify([list,data,images.bg?.src,images.logo?.src,images.reference?.src]);
       if(fingerprint!==batchFingerprint){batchKey=randomId();batchFingerprint=fingerprint}
       await storeImages({draft:data,images});
-      const r=await api('/batch',{draft:data,rows,requestId:batchKey});
-      batch=r.items.map((v,i)=>({id:v.id,name:rows[i],status:v.id?'已排队':'失败',note:v.error||''}));
+      const r=await api('/batch',{draft:data,rows:list,requestId:batchKey});
+      batch=r.items.map((v,i)=>({...rows[i],id:v.id||'',status:v.id?'已排队':'失败',note:v.error||''}));
       await loadProjects();if(page==='batch')renderPage();
-    }finally{sendingBatch=false}
+    }catch(e){toast(e.message||'提交失败，请稍后重试')}finally{sendingBatch=false;if(page==='batch')renderPage()}
   }
-  function batchCheck() {
-    const rows = String(draft || "").split(/\n/).map((v) => v.trim()).filter(Boolean);
-    if (!rows.length) return toast("先填写至少一行选题");
-    if (new Set(rows).size !== rows.length) return toast("发现重复选题，请先核对");
-    batch = rows.map((name, i) => ({ name, status: i === 0 ? "待试做" : "待处理", note: i === 0 ? "点击生成，在制作台试做首条" : "" }));
-    if (!requireLogin()) return;
-    go("batch");
-    openGeneration(rows[0],"","",batch[0]);
+  async function batchCheck() {
+    try{
+      if(!requireLogin())return;
+      const rows=await resolveAngles();
+      batch[0].status='待试做';batch[0].note='正在制作台试做首条';
+      go("batch");
+      await openGeneration(String(draft||"").trim(),"","",batch[0],rows[0]);
+    }catch(e){toast(e.message||'拆解失败，请重试')}
   }
 
   /* ---------------------------------------------------------------- 事件 */
@@ -490,8 +506,9 @@
         mode=0;enter(d,{sample:true},{bg:homeImg||opts().background,logo:opts().logo});
       }
       else if(id==="wbBatchAll")await batchAll();
-      else if (id === "wbBatchCheck") batchCheck();
-      else if (id.startsWith("wbBatchGen:")) { const i = Number(id.slice("wbBatchGen:".length)); const r = batch[i]; if (!r) return; if (!requireLogin()) return; r.status = "制作中"; r.note = "已在制作台打开"; go("batch"); await openGeneration(r.name,"","",r); }
+      else if (id === "wbBatchCheck") await batchCheck();
+      else if (id === "wbBatchAngles") { if(!requireLogin())return; try{await resolveAngles(true)}catch(e){toast(e.message||'拆解失败，请重试')} }
+      else if (id.startsWith("wbBatchGen:")) { const i = Number(id.slice("wbBatchGen:".length)); const r = batch[i]; if (!r) return; if (!requireLogin()) return; r.status = "制作中"; r.note = "已在制作台打开"; go("batch"); await openGeneration(String(draft||"").trim(),"","",r,r); }
       else if (id.startsWith("vareview:")) { const p = id.split(":"); await reviewOrder(p[1], p[2]); }
     } catch (err) { toast(err.message || "操作失败"); }
   }, true);
@@ -512,6 +529,7 @@
     }
   });
   document.addEventListener("change", async (e) => {
+    if (e.target.id === "batchCount") { batchCount=+e.target.value||4; if(batch.length&&!batch.some(r=>r.id)){batch=[];batchTopic=''} go("batch"); return; }
     if (e.target.id === "wbTaskTopic") { taskFilter.topic = e.target.value; go("tasks"); }
     if (e.target.id === "wbPick") {
       const f = e.target.files?.[0]; e.target.value = "";
@@ -579,14 +597,14 @@
       w.draft[key]=(await wbApi(prefix+'/images',{method:'POST',headers:{'content-type':'image/png'},body:data})).id;
     }
   }
-  async function openGeneration(text,source='',url='',row=null){
+  async function openGeneration(text,source='',url='',row=null,angle=null){
     const images={bg:homeImg||opts().background,logo:opts().logo,reference:useReference?ref.filter(x=>x.role>=2).at(-1)?.img:null};
     if(text===sample&&mode===0&&!row){
       enter(BitFilm.example(speed),{sample:true,row,ask:direction},images);
       if(direction&&user)await askAgent(false);
       return;
     }
-    return startQuick(text,source,url,row,images);
+    return startQuick(text,source,url,row,images,angle);
   }
   async function openProject(id){
     const item=realProjects.find(p=>p.id===id);
@@ -841,9 +859,9 @@
       if(e.status===402&&visible(q))await openPayment();
     }finally{q.sending=false;if(visible(q))showQuick()}
   }
-  function startQuick(text,source,url,row,images){
-    const draft={brief:text,source,url,direction,output:row||source?'video':outputs[mode],web:online,...artOptions(),slides:Array.from({length:speed/3},blank)};
-    const q={draft,prompt:text,images,row,key:randomId(),job:{phase:'upload'}};
+  function startQuick(text,source,url,row,images,angle=null){
+    const draft={brief:text,source,url,direction:angle?angleDirection(angle):direction,output:row||source?'video':outputs[mode],web:online,...artOptions(),slides:Array.from({length:speed/3},blank)};
+    const q={draft,prompt:text,images,row,key:randomId(),job:{phase:'upload'},...(angle?{angleName:angle.name}:{})};
     quick=q;go('quick');return queueQuick(q);
   }
   async function latest(q){
@@ -1097,6 +1115,7 @@
   const quickStyle=document.createElement('style');
   quickStyle.textContent=`
   .lookup,.coverCard{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0 6px;padding:12px;background:#f4f7f4;border-radius:14px;font-size:14px;color:#165042}
+  .batchCount{display:flex;align-items:center;gap:8px;font-size:14px;color:#165042;font-weight:650;white-space:nowrap}.batchCount select{padding:9px 12px;border:1px solid #d9e0da;border-radius:9px;background:#fcfdfa;font-size:14px;color:#152b25}
   .lookup input{accent-color:#156b56}.lookup label{font-weight:650}.lookup small,.coverCard small{color:#586961}.coverCard img{width:75px;display:block;border-radius:6px}.coverCard button{padding:5px;background:transparent;color:#135649}
   .reportLine{margin-top:18px;color:#176453;font-size:14px}.fastStage details{max-width:100%}.fastStage details summary{padding:7px 0}.fastStage .screen video[hidden]{display:none}
   #home .hero{max-width:930px;margin:clamp(30px,8vh,110px) auto 52px}

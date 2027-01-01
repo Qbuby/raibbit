@@ -1,6 +1,6 @@
 import {promisify} from 'node:util';
 import {imageErrors,coverBrief} from './minimax-image.mjs';
-import {plan} from './story.mjs';
+import {plan,angles} from './story.mjs';
 import {copyFile,mkdir,readFile,writeFile,readdir,rename,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -53,7 +53,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
     const file=id=>join(base,id+'.json');
     const image=id=>join(base,id+'.png');
     const get=async id=>{try{return await read(file(id))}catch(e){if(e.code==='ENOENT')check(false,'找不到作品',404);throw e}};
-    const status=d=>({id:d.id,name:d.draft.title||String(d.seed?.brief||d.draft.brief||'未命名').slice(0,32),savedAt:d.savedAt,slides:d.draft.slides.length,
+    const status=d=>({id:d.id,name:d.draft.title||(d.seed?.angle?d.seed.angle+'｜':'')+String(d.seed?.brief||d.draft.brief||'未命名').slice(0,32),savedAt:d.savedAt,slides:d.draft.slides.length,
       coverVersion:d.coverVersion??(d.printVersion||0),coverIssue:d.coverIssue||'',coverModel:d.coverModel||'',plateIssue:d.plateIssue||'',coverRevision:d.coverRevision||0,
       output:d.output||'video',printVersion:d.printVersion||0,coverMode:d.coverMode||'',events:d.events||[],batchId:d.batchId||'',style:d.draft?.style||'',
       version:d.version,delivered:d.delivered||0,error:d.error||'',job:active.get(d.id)||null,quick:!!d.seed,planned:!!d.planned,reason:d.reason||''});
@@ -75,7 +75,8 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       for(const v of [d.draft.bg,d.draft.logo,d.draft.reference])if(v)check(/^img_[a-f0-9]{24}$/.test(v)&&await stat(image(v)).catch(()=>null),'请重新上传图片');
       const mine=[...active.values()].filter(j=>j.owner===u.id);
       const busy=()=>[...active.values()].filter(j=>j.phase!=='queued'&&j!==job);
-      check(active.size<40&&(enqueue?mine.length<12:!mine.length),'已有任务在制作，请稍后重试',429);
+      // A batch may queue up to 20 angles for one account on top of its ordinary work.
+      check(active.size<44&&(enqueue?mine.length<24:!mine.length),'已有任务在制作，请稍后重试',429);
       if(!coverOnly&&(video?d.delivered:d.printVersion)===d.version&&!writing)return status(d);
       const w={ownerId:u.id,rootId:d.rootId};
       const rights=videoAccess.info(u);
@@ -189,20 +190,32 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
         const style=['auto','classic','mini'].includes(draft.style)?draft.style:'auto';
         const seed={...BitFilm.example(draft.slides.length*3),brief:draft.brief.trim(),title:'',source:String(draft.source||'').slice(0,36),url:String(draft.url||'').slice(0,500),
           output,style,aiPlate:draft.aiPlate===true,reference:draft.reference||'',referenceRole:draft.referenceRole==='person'?'person':'style',
-          artDirection:String(draft.artDirection||'').trim().slice(0,360),web:draft.web===true,direction:String(draft.direction||'').slice(0,1000),bg:draft.bg||'',logo:draft.logo||'',
+          artDirection:String(draft.artDirection||'').trim().slice(0,360),web:draft.web===true,direction:String(draft.direction||'').slice(0,1000),bg:draft.bg||'',logo:draft.logo||'',angle:String(draft.angle||'').slice(0,24),
           slides:draft.slides.map(()=>({head:'',body:'',a:'',b:'',quote:'',kind:'flow'}))};
         return await launch({id,rootId:id,output,batchId,version:1,draft:seed,seed,history:[],ownerId:u.id,savedAt:new Date().toISOString()},true,!!batchId);
       }finally{locks.delete(id)}
     }
     if(path==='/quick'&&method==='POST')return answer(await submit(await body()),202);
+    // One topic in, N distinct reading angles out. Each angle later becomes a work's direction.
+    if(path==='/angles'&&method==='POST'){
+      const {brief,count,direction}=await body();
+      check(typeof brief==='string'&&brief.trim()&&brief.length<=8000,'请提供选题，最多8000字');
+      check(!agents.has(u.id),'导演正在处理上一条请求',429);
+      agents.add(u.id);
+      try{return answer(await angles({brief,count:Math.min(20,Math.max(1,Number(count)||4)),direction:String(direction||'').slice(0,1000)}))}
+      finally{agents.delete(u.id)}
+    }
     if(path==='/batch'&&method==='POST'){
       const {rows,requestId,draft}=await body();
       check(trial.plan==='unlimited','批量制作需要先解锁，仍可单独试做首条',402);
-      check(/^[a-f0-9]{24}$/.test(requestId)&&Array.isArray(rows)&&rows.length>0&&rows.length<=12&&new Set(rows).size===rows.length&&rows.every(v=>typeof v==='string'&&v.trim()&&v.length<=8000),'请输入1到12条不同选题');
+      // A row is either a topic string or {brief, direction, name} from the angle splitter.
+      const rowOk=v=>typeof v==='string'?!!v.trim()&&v.length<=8000:!!v&&typeof v==='object'&&typeof v.brief==='string'&&!!v.brief.trim()&&v.brief.length<=8000;
+      check(/^[a-f0-9]{24}$/.test(requestId)&&Array.isArray(rows)&&rows.length>0&&rows.length<=20&&rows.every(rowOk)&&new Set(rows.map(v=>typeof v==='string'?v:v.direction||v.brief)).size===rows.length,'请提供1到20条不重复的选题或角度');
       const items=[];
-      for(const [i,brief] of rows.entries()){
+      for(const [i,row] of rows.entries()){
+        const brief=typeof row==='string'?row:row.brief,angle=typeof row==='string'?'':String(row.direction||'').slice(0,1000),name=typeof row==='string'?'':String(row.name||'').slice(0,24);
         const key=createHash('sha256').update(requestId+'/'+i).digest('hex').slice(0,24);
-        try{items.push(await submit({draft:{...draft,brief},requestId:key},requestId))}
+        try{items.push(await submit({draft:{...draft,brief,direction:angle||draft.direction,angle:name},requestId:key},requestId))}
         catch(e){items.push({error:e.status?e.message:'提交失败，请稍后重试'})}
       }
       return answer({items},202);
