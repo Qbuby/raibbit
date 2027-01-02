@@ -327,7 +327,7 @@
     const unlocked = access && access.plan === "unlimited";
     const isSample = brief === sample && mode===0;
     const stale=batch.length&&batchTopic!==String(brief||"").trim();
-    return `<section id="home"><div class="hero"><h1>${['想做一条什么视频？','今天想讲清什么？','这张封面要讲什么？'][mode]}</h1><p>${['从选题到成片，附独立封面和资料出处。','自动排成一组长图，逐页预览和保存。','输入选题，自动提炼标题并排成竖版海报。'][mode]}${unlocked ? "本月已解锁 · 不限条数生成。" : "首条免费，返修也免费。"}</p>
+    return `<section id="home"><div class="hero"><h1>${['想做一批什么视频？','今天想讲清什么？','这张封面要讲什么？'][mode]}</h1><p>${['从选题到成片，附独立封面和资料出处。','自动排成一组长图，逐页预览和保存。','输入选题，自动提炼标题并排成竖版海报。'][mode]}${unlocked ? "本月已解锁 · 不限条数生成。" : "首条免费，返修也免费。"}</p>
       <div class="box compose"><div class="tabs">${modes.map((v, i) => act(v, "mode" + i, mode === i ? "on" : "", ["play", "news", "photo"][i])).join("")}</div>
       <textarea id="brief" aria-label="选题或原文" placeholder="输入选题和要求，或直接粘贴原文。例如，为什么同一条队，换到旁边就慢了？">${E(brief)}</textarea>
       ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材${homeImg||opts().background?' · 已选底图':''}${opts().logo?' · 已选 Logo':''}</div>` : ""}
