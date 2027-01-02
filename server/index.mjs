@@ -43,8 +43,8 @@ const sessions = createSessions({ file: join(DATA, "sessions.json"), ttlMs: Numb
 const httpErr = (status, message, extra) => Object.assign(new Error(message), { status, ...(extra || {}) });
 
 /** 取当前登录用户；没登录返回 null（不抛错，由调用方决定要不要拦） */
-async function currentUser(req) {
-  const uid = sessions.get(tokenFromReq(req));
+async function currentUser(req, fallbackToken = "") {
+  const uid = sessions.get(tokenFromReq(req) || fallbackToken);
   if (!uid) return null;
   return users.get(uid);
 }
@@ -140,7 +140,7 @@ async function sendFile(req, res, path, mime, downloadName, cacheControl = "priv
 const q = (url, k) => url.searchParams.get(k);
 
 /* ---------------------------------------------------------------- 路由 */
-const handleStudio = studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoAccess,projects});
+const handleStudio = studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,currentUser,videoAccess,projects});
 async function route(req, res, url) {
   if (url.pathname.startsWith("/api/studio-v1/")) return handleStudio(req,res,url);
   const p = url.pathname;

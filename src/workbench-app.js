@@ -622,7 +622,7 @@
   });
 
   // Native video editor. The classic iframe is reserved for the admin radar.
-  const prefix='/api/studio-v1', api=(path,body,method=body?'POST':'GET')=>wbApi(prefix+path,{method,body:body?JSON.stringify(body):undefined});
+  const prefix='/api/studio-v1', BASE=prefix, api=(path,body,method=body?'POST':'GET')=>wbApi(prefix+path,{method,body:body?JSON.stringify(body):undefined});
   const input=(label,key,v,max,rows=1)=>`<label>${label}<textarea aria-label="${label}" rows="${rows}" maxlength="${max}" data-field="${key}">${esc(v)}</textarea></label>`;
   const option=(v,k,label)=>`<option value="${k}" ${v===k?'selected':''}>${esc(label)}</option>`;
   const choices=(label,key,v,items)=>`<label>${label}<select data-field="${key}" aria-label="${label}">${Object.entries(items).map(([k,t])=>option(v,k,t)).join('')}</select></label>`;
@@ -649,6 +649,14 @@
     if(!f||!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>10485760)throw Error('请选择10 MB内的 PNG / JPG / WebP');
     const url=URL.createObjectURL(f);
     try{return await decode(url)}finally{URL.revokeObjectURL(url)}
+  }
+  async function mediaUrl(path){
+    const r=await fetch(BASE+path,{headers:{authorization:'Bearer '+token}});
+    if(!r.ok)throw Error('文件读取失败，请检查登录状态');
+    const blob=await r.blob();
+    if(mediaBlobUrl)URL.revokeObjectURL(mediaBlobUrl);
+    mediaBlobUrl=URL.createObjectURL(blob);
+    return mediaBlobUrl;
   }
   async function fetchFile(path){
     const r=await fetch(prefix+path,{headers:{Authorization:'Bearer '+token}});
@@ -911,7 +919,7 @@
   document.head.appendChild(style);
 
   // Prompt → durable work → result. The form editor is an explicit secondary action.
-  let quick=null, quickTimer, movieUrl='', online=true, useReference=false, aiPlate=false, artDirection='';
+  let quick=null, quickTimer, movieUrl='', mediaBlobUrl='', online=true, useReference=false, aiPlate=false, artDirection='';
   const artOptions=()=>({aiPlate,artDirection,referenceRole:ref.filter(x=>x.role>=2).at(-1)?.role===2?'person':'style'});
   const outputs=['video','carousel','cover'],labels=['生成视频','生成图文','生成封面'];
   function searchControl(){
@@ -922,7 +930,8 @@
   function releaseQuick(){
     clearTimeout(quickTimer);
     if(movieUrl)URL.revokeObjectURL(movieUrl);
-    movieUrl='';
+    if(mediaBlobUrl)URL.revokeObjectURL(mediaBlobUrl);
+    movieUrl='';mediaBlobUrl='';
   }
   function visible(q){return page==='quick'&&quick===q}
   async function queueQuick(q){
@@ -1082,7 +1091,7 @@
        ${ok?resultSources(d):''}`;
     wb$('page').innerHTML=`<section class="fastStage">
       <div class="screen">${ok&&(hasCover||output!=='cover')?'<canvas id="fastPoster" width="1080" height="1920"></canvas>':'<div class="fastPulse"><i></i><i></i><i></i><i></i><i></i></div>'}
-        ${ready&&video?'<video id="fastPlayer" aria-label="成片预览" playsinline muted autoplay controls loop></video>':''}
+        ${ready&&video?'<video id="fastPlayer" aria-label="成片预览" playsinline muted autoplay controls loop preload="metadata"></video>':''}
         ${!ok?'<span>孢子AI</span>':!hasCover&&output==='cover'?'<span>等待封面</span>':!hasCover&&!(ready&&video)?'<span>分镜预览</span>':''}</div>
       <article><div class="eyebrow" role="status">${heading}${phase==='rendering'?'　'+Math.min(99,q.job.progress||0)+'%':''}</div>
       <h1>${esc(title.slice(0,84))}${title.length>84?'…':''}</h1>
@@ -1093,21 +1102,24 @@
       q.coverImg=null;
       if(output!=='cover')try{BitFilm.draw(canvas,d,2.55,q.images.bg,q.images.logo)}catch{toast('分镜预览暂时不可用')}
       const thumbnail=wb$('coverThumb');
-      if(ready&&hasCover)fetchFile('/works/'+q.id+'/cover').then(localImage).then(img=>{
-        if(!canvas.isConnected)return;
-        q.coverImg=img;
-        if(!q.pageIndex)canvas.getContext('2d').drawImage(img,0,0);
-        const player=wb$('fastPlayer');
-        if(player)player.poster=canvas.toDataURL('image/jpeg',.9);
-        if(thumbnail)thumbnail.src=(()=>{const a=document.createElement('canvas');a.width=180;a.height=320;a.getContext('2d').drawImage(img,0,0,180,320);return a.toDataURL()})();
-      }).catch(()=>toast('封面载入失败，请重试下载'));
+      if(ready&&hasCover){
+        const coverSrc=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token);
+        new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=coverSrc}).then(img=>{
+          if(!canvas.isConnected)return;
+          q.coverImg=img;
+          if(!q.pageIndex)canvas.getContext('2d').drawImage(img,0,0);
+          const player=wb$('fastPlayer');
+          if(player)player.poster=coverSrc;
+          if(thumbnail)thumbnail.src=coverSrc;
+        }).catch(()=>toast('封面载入失败，请重试下载'));
+      }
     }
     if(ready&&video){
       const player=wb$('fastPlayer');
       player.onerror=()=>{player.remove();const msg=wb$('fastMsg');if(msg)msg.textContent='当前浏览器无法播放，请下载 MP4 查看。'};
-      fetchFile('/works/'+q.id+'/movie').then(blob=>{
-        if(visible(q)&&player.isConnected){movieUrl=URL.createObjectURL(blob);player.src=movieUrl}
-      }).catch(()=>player.onerror());
+      const src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token);
+      player.src=src;player.load();
+      player.onloadedmetadata=()=>{if(visible(q)&&player.isConnected){player.muted=true;player.play().catch(()=>{})}};
     }else if(q.job&&q.id&&!q.sending)followQuick(q);
   }
   async function reviseQuick(q){

@@ -74,11 +74,30 @@ function coverLines(text){
   if(best<0||score>mid*.7)return t;
   return chars.slice(0,best+1).join('')+'\n'+chars.slice(best+1).join('');
 }
-export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoAccess,projects}){
+export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,currentUser,videoAccess,projects}){
   return async function studio(req,res,url){
+    const path=url.pathname.slice('/api/studio-v1'.length);
+    // Media streams carry the bearer token in a query parameter: <video>/<audio> tags cannot
+    // send Authorization headers, so fetch the whole file through fetch() otherwise.
+    const media=path.match(/^\/works\/(film_[a-f0-9]{24})\/(movie|cover|page[1-4])$/);
+    if(media){
+      const token=url.searchParams.get('token');
+      if(token&&!/^[A-Za-z0-9]+$/.test(token))return sendJson(res,401,{error:'请先登录'});
+      const u=await currentUser(req,token);
+      if(!u)return sendJson(res,401,{error:'请先登录'});
+      const base=join(DATA,'studio-v1',u.id);
+      let d;try{d=await read(join(base,media[1]+'.json'))}catch{return sendJson(res,404,{error:'找不到作品'})}
+      const action=media[2];
+      if(action==='movie'){
+        if(!d.delivered)return sendJson(res,404,{error:'暂无成片'});
+        return sendFile(req,res,join(base,media[1]+'.'+d.delivered+'.mp4'),'video/mp4','bitboth.mp4','private, max-age=86400');
+      }
+      const version=action==='cover'?(d.coverVersion??d.printVersion):d.printVersion;
+      if(!version||version!==d.version||(action!=='cover'&&(d.output!=='carousel'||Number(action.at(-1))>d.draft.slides.length)))return sendJson(res,404,{error:'暂无图片'});
+      return sendFile(req,res,join(base,media[1]+'.'+version+'.'+action+'.png'),'image/png',action+'.png','private, max-age=86400');
+    }
     const u=await requireUser(req),base=join(DATA,'studio-v1',u.id),method=req.method;
     await mkdir(base,{recursive:true});
-    const path=url.pathname.slice('/api/studio-v1'.length);
     const answer=(v,status=200)=>sendJson(res,status,v);
     const body=async()=>{const buf=await readBody(req,160000);try{return JSON.parse(buf)}catch{check(false,'无效请求',400)}};
     const file=id=>join(base,id+'.json');
