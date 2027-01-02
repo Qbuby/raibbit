@@ -1246,8 +1246,33 @@
       if(k==='fastRefClear'){for(const r of q.revRefs||[])try{URL.revokeObjectURL(r.url)}catch{};q.revRefs=[];return showQuick()}
       if(k.startsWith('fastRefDel:')){const i=Number(k.slice(11));const gone=(q.revRefs||[]).splice(i,1)[0];if(gone)try{URL.revokeObjectURL(gone.url)}catch{};return showQuick()}
       if(k==='fastEdit')return enter(q.draft,{coverIssue:q.coverIssue,coverVersion:q.coverVersion,coverRevision:q.coverRevision,id:q.id,version:q.version,history:q.history||[],delivered:q.delivered},q.images);
-      if(k==='fastDownload'){
-        const a=document.createElement('a');a.href=stream('movie');a.download='孢子AI.mp4';document.body.appendChild(a);a.click();a.remove();
+      if(k==='fastDownload'||k==='fastCover'){
+        const movie=k==='fastDownload',file=movie?'movie':'cover',label=movie?'视频':'封面';
+        if(!movie&&q.coverVersion!==q.version)return toast('请先生成封面');
+        const btn=e.target.closest('[data-a]'),original=btn.innerHTML;
+        if(btn.disabled)return;
+        btn.disabled=true;btn.textContent='正在检查'+label+'…';
+        const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);
+        try{
+          // A native download does not expose its HTTP errors to this page. Check one byte first.
+          const response=await fetch(prefix+'/works/'+q.id+'/'+file,{
+            headers:{Authorization:'Bearer '+token,Range:'bytes=0-0'},
+            signal:ctrl.signal,cache:'no-store',redirect:'error'
+          });
+          response.body?.cancel().catch(()=>{});
+          if(!visible(q)||!btn.isConnected)return;
+          if(response.status===401||response.status===403)return toast('登录已失效或无权限，请重新登录后再试');
+          if(response.status===404)return toast(label+'文件不存在，请刷新作品或重新生成');
+          if(!response.ok||!response.headers.get('Content-Type')?.startsWith(movie?'video/mp4':'image/png'))
+            return toast(label+'暂时无法下载，请稍后重试');
+          const a=document.createElement('a');a.href=stream(file);a.download=movie?'孢子AI.mp4':'孢子AI-cover.png';
+          document.body.appendChild(a);a.click();a.remove();
+          toast('已请求下载'+label+'，请查看浏览器下载列表');
+        }catch{
+          if(visible(q)&&btn.isConnected)toast(ctrl.signal.aborted?'检查超时，请重试':'网络异常，请重试');
+        }finally{
+          clearTimeout(timer);btn.disabled=false;btn.innerHTML=original;
+        }
         return;
       }
       const path='/works/'+q.id,canvas=wb$('fastPoster');
@@ -1269,7 +1294,7 @@
       }
       if(k==='fastCopy'||k.startsWith('fastTitle')){
         const value=k==='fastCopy'?[q.draft.title,...q.draft.slides.map(s=>[s.head.replace(/\n/g,''),s.body].join('\n'))].join('\n\n'):q.draft.alternatives[Number(k.slice(9))];
-        try{await navigator.clipboard.writeText(value);toast('已复制')}catch{save(new Blob([value],{type:'text/plain'}),'bitboth.txt')}return;
+        try{await navigator.clipboard.writeText(value);toast('已复制')}catch{const lines=value.split(String.fromCharCode(10));const out=[];for(let i=0;i<lines.length;i++){out.push(lines[i]);if(i<lines.length-1)out.push(String.fromCharCode(13,10));}const bytes=new TextEncoder().encode(out.join(''));const a=document.createElement('a');const u=URL.createObjectURL(new Blob([bytes],{type:'text/plain;charset=utf-8'}));a.href=u;a.download='bitboth.txt';document.body.appendChild(a);a.click();a.remove();toast('剪贴板不可用，已改为下载文案文件')}return;
       }
       if(k==='fastPreview'){
         const v=wb$('fastPlayer');
@@ -1300,14 +1325,16 @@
       if(k==='fastBreed'){q.breedBox=!q.breedBox;q.breedCount=q.breedCount||2;const s=wb$('breedSlot');if(s)s.innerHTML=breedBoxHtml(q);return}
       if(k==='fastBreedClose'){q.breedBox=false;const s=wb$('breedSlot');if(s)s.innerHTML='';return}
       if(k==='fastBreedGo'){
+        // Read the current selection before replacing the form with its busy state.
+        const count=Number(wb$('breedCount')?.value);
+        if(!COUNTS.includes(count))return toast('请重新选择繁衍数量');
+        q.breedCount=count;
         q.busy=true;
         const slot=()=>wb$('breedSlot');
         if(slot())slot().innerHTML=breedBoxHtml(q);
         try{
-          const count=COUNTS.includes(+wb$('breedCount')?.value)?+wb$('breedCount').value:2;
-          q.breedCount=count;
           const r=await api(path+'/breed',{version:q.version,count,requestId:randomId(),web:online,direction,artDirection,aiPlate,referenceRole:q.draft?.referenceRole||'style'});
-          q.breedResult=r.items||[];
+          q.breedResult=(r.items||[]).map((item,i)=>({...item,name:r.angles?.[i]?.title||item.name}));
           await loadProjects();
           toast(`已按角度提交 ${q.breedResult.filter(x=>x.id).length} 条繁衍视频`);
         }catch(err){if(err.status===402)return openPayment();toast(err.message||'繁衍失败')}

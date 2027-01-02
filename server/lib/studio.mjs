@@ -436,7 +436,9 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
           referenceRole:payload.referenceRole==='person'?'person':'style',style:d.draft.style||'auto',
           bg:d.draft.bg||'',logo:d.draft.logo||'',reference:d.seed?.reference||d.draft.reference||'',
           slides:(d.draft.slides||[]).map(()=>({head:'',body:'',a:'',b:'',quote:'',kind:'flow'}))};
-        const rows=list.map(r=>({brief:topic,direction:'只做这一个角度「'+r.name+'」：'+r.angle+' 延续这条作品的选题与前作优势，不要展开其他角度。',name:r.name}));
+        // angles() returns {title, brief}. Refuse incomplete responses before enqueueing.
+        check(list.length===count&&list.every(r=>typeof r?.title==='string'&&r.title.trim()&&typeof r.brief==='string'&&r.brief.trim()),'拆解角度不完整，请重试',502);
+        const rows=list.map(({title,brief})=>({brief:topic,direction:'只做这一个角度「'+title+'」：'+brief+' 延续这条作品的选题与前作优势，不要展开其他角度。',name:title}));
         const items=[];
         for(const [i,row] of rows.entries()){
           const key=createHash('sha256').update(requestId+'/breed/'+i).digest('hex').slice(0,24);
