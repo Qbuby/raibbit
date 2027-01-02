@@ -1091,7 +1091,7 @@
        ${ok?resultSources(d):''}`;
     wb$('page').innerHTML=`<section class="fastStage">
       <div class="screen">${ok&&(hasCover||output!=='cover')?'<canvas id="fastPoster" width="1080" height="1920"></canvas>':'<div class="fastPulse"><i></i><i></i><i></i><i></i><i></i></div>'}
-        ${ready&&video?'<video id="fastPlayer" aria-label="成片预览" playsinline muted autoplay controls loop preload="metadata"></video>':''}
+        ${ready&&video?'<video id="fastPlayer" aria-label="成片预览" playsinline muted controls loop preload="metadata"></video><i class="videoSpin" id="videoSpin"></i><span class="videoMsg" id="videoMsg">正在加载成片…</span>':''}
         ${!ok?'<span>孢子AI</span>':!hasCover&&output==='cover'?'<span>等待封面</span>':!hasCover&&!(ready&&video)?'<span>分镜预览</span>':''}</div>
       <article><div class="eyebrow" role="status">${heading}${phase==='rendering'?'　'+Math.min(99,q.job.progress||0)+'%':''}</div>
       <h1>${esc(title.slice(0,84))}${title.length>84?'…':''}</h1>
@@ -1111,15 +1111,22 @@
           const player=wb$('fastPlayer');
           if(player)player.poster=coverSrc;
           if(thumbnail)thumbnail.src=coverSrc;
-        }).catch(()=>toast('封面载入失败，请重试下载'));
+        }).catch(()=>{if(thumbnail)thumbnail.remove();toast('封面载入失败，请重试下载')});
       }
     }
     if(ready&&video){
-      const player=wb$('fastPlayer');
-      player.onerror=()=>{player.remove();const msg=wb$('fastMsg');if(msg)msg.textContent='当前浏览器无法播放，请下载 MP4 查看。'};
+      const player=wb$('fastPlayer'),spin=wb$('videoSpin'),vmsg=wb$('videoMsg');
+      const failVideo=()=>{
+        player.remove();spin?.remove();vmsg?.remove();
+        const msg=wb$('fastMsg');if(msg)msg.textContent='当前浏览器无法播放，请下载 MP4 查看。';
+      };
+      player.onerror=failVideo;
+      player.onloadedmetadata=()=>{
+        spin?.remove();vmsg?.remove();
+        if(visible(q)&&player.isConnected){player.muted=true;player.play().catch(()=>{})}
+      };
       const src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token);
       player.src=src;player.load();
-      player.onloadedmetadata=()=>{if(visible(q)&&player.isConnected){player.muted=true;player.play().catch(()=>{})}};
     }else if(q.job&&q.id&&!q.sending)followQuick(q);
   }
   async function reviseQuick(q){
@@ -1268,6 +1275,10 @@
   .fastStage{max-width:980px;margin:clamp(25px,7vh,76px) auto;display:grid;align-items:center;grid-template-columns:minmax(250px,38%) minmax(0,1fr);gap:clamp(22px,5vw,78px)}
   .fastStage h1{font-size:clamp(24px,2.2vw,36px);line-height:1.38;overflow-wrap:anywhere;margin:14px 0}.fastStage article{min-width:0}
   .fastStage .screen{width:100%;max-width:39vh;justify-self:center;aspect-ratio:9/16;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:22px;background:radial-gradient(ellipse at 63% 34%,#246859,#0c342d 60%,#08211d);box-shadow:0 24px 45px #08231b1c}
+  .fastStage .screen video{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;background:#0c1110}
+  .fastStage .screen .videoSpin{position:absolute;width:34px;height:34px;border:3px solid #ffffff30;border-top-color:#a9f3cd;border-radius:50%;animation:spin 1s linear infinite;z-index:2}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .fastStage .screen .videoMsg{position:absolute;bottom:12%;font-size:12px;color:#cfe7dd;z-index:2}
   .fastStage canvas,.fastStage video{width:100%;height:100%;position:absolute;inset:0}
   .fastStage .screen span{color:#bddcd1;position:absolute;bottom:10%;font:500 11px sans-serif;letter-spacing:2px}
   .fastStage .reply{margin:26px 0 12px;border:1px solid #dbe0da;padding:16px;background:#fff;border-radius:18px}
