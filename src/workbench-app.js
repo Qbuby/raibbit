@@ -345,7 +345,7 @@
   workRows = function () {
     const list = user ? realProjects : [];
     const rows = list.slice(0, 4).map((p) => `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(p.name || "未命名工程")}</b><br><small>${p.output==='cover'?'封面':p.output==='carousel'?p.slides+' 页图文':(p.slides||0)+' 幕视频'} · ${esc(fmtTime(p.savedAt))}</small></div><span class="pill">作品</span><button type="button" class="outline" data-a="wbopenproj:${esc(p.id)}">${p.quick?'查看作品':'继续编辑'}</button></div>`).join("");
-    return rows + `<div class="item"><div class="tile">${icon("play")}</div><div class="fill"><b>${E(titles[title])}</b><br><small>论文图解 · 约 ${speed===9?12:15} 秒 · 样片</small></div><span class="pill">可编辑</span>${act("继续编辑", "editor", "outline")}</div>`;
+    return rows || `<div class="fold">${user ? "还没有作品，在上方输入选题开始制作吧。" : "登录后查看你的作品。"}</div>`;
   };
   works = function () {
     const list = user ? realProjects : [];
