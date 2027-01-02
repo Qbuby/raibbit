@@ -47,7 +47,7 @@
     $("authSubmit").textContent = state.mode === "login" ? "登录" : "注册";
     $("authNote").textContent = state.mode === "login"
       ? "登录后就能看到自己的积分和联盟勋章。"
-      : "第一个注册的账号自动成为管理员。注册即送启动积分，够入盟。";
+      : "注册即送启动积分，够入盟。";
     $("authMsg").hidden = true;
     const m = $("modalAuth");
     m.classList.remove("hidden"); m.classList.add("flex");

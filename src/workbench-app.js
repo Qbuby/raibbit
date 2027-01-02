@@ -77,7 +77,7 @@
       <label>密码<input class="field" id="wbAuthPass" type="password" maxlength="64" autocomplete="current-password" placeholder="至少 6 位"></label>
       <div id="wbAuthMsg" class="fold" style="display:none"></div>
       <button type="button" class="dark full" data-a="authsubmit" id="wbAuthSubmit">登录</button>
-      <small>第一个注册的账号自动成为管理员；注册即送启动积分。</small>`;
+      <small>注册即送启动积分。</small>`;
     document.body.appendChild(d);
   }
   function renderAuthDialog() {
