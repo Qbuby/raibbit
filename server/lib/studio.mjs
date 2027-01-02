@@ -121,6 +121,9 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
           const pv=join(base,media[1]+'.'+d.delivered+'.preview.mp4');
           if(await stat(pv).catch(()=>null))return sendFile(req,res,pv,'video/mp4','bitboth.mp4','private, max-age=86400');
           makePreview(full,pv);
+          // Cold start: never cache the full 1080x1920 fallback under the preview URL,
+          // otherwise the browser keeps the big file and never upgrades to the small preview.
+          return sendFile(req,res,full,'video/mp4','bitboth.mp4','private, no-store');
         }
         return sendFile(req,res,full,'video/mp4','bitboth.mp4','private, max-age=86400');
       }

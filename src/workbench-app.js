@@ -1149,7 +1149,7 @@
       }
       const thumbnail=wb$('coverThumb');
       if(ready&&hasCover){
-        const base=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token);
+        const base=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token)+'&v='+(q.coverVersion||q.version)+'&r='+(q.coverRevision||0);
         if(thumbnail)thumbnail.src=base+'&thumb=1';
         if(showVideo){
           const player=wb$('fastPlayer');if(player)player.poster=base+'&thumb=1';
@@ -1164,24 +1164,35 @@
     }
     if(ready&&video){
       const player=wb$('fastPlayer'),spin=wb$('videoSpin'),vmsg=wb$('videoMsg');
+      let stalled=false;
       const failVideo=()=>{
         player.remove();spin?.remove();vmsg?.remove();
-        const msg=wb$('fastMsg');if(msg)msg.textContent='当前浏览器无法播放，请下载 MP4 查看。';
+        const msg=wb$('fastMsg');if(msg)msg.textContent=stalled?'成片加载超时，请刷新重试或下载 MP4 查看。':'当前浏览器无法播放，请下载 MP4 查看。';
         drawCoverOnCanvas(q);
       };
+      const clearSpin=()=>{if(spin?.isConnected)spin.remove();if(vmsg?.isConnected)vmsg.remove()};
       player.onerror=failVideo;
+      const timer=setTimeout(()=>{
+        if(!visible(q)||!player.isConnected||player.readyState>=2)return;
+        stalled=true;player.src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token)+'&v='+(q.delivered||q.version);
+        if(vmsg?.isConnected)vmsg.textContent='网络较慢，正在重新加载成片…';
+      },12000);
+      player.addEventListener('loadeddata',()=>{clearTimeout(timer);clearSpin()},{once:true});
       player.onloadedmetadata=()=>{
-        spin?.remove();vmsg?.remove();
+        clearTimeout(timer);clearSpin();
         if(visible(q)&&player.isConnected){player.muted=true;player.play().catch(()=>{})}
       };
-      const src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token)+'&preview=1';
+      player.addEventListener('waiting',()=>{if(visible(q)&&vmsg?.isConnected){vmsg.textContent='网络缓冲中…';document.querySelector('.fastStage .screen')?.appendChild(vmsg)}});
+      player.addEventListener('playing',clearSpin);
+      player.addEventListener('canplay',clearSpin);
+      const src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token)+'&preview=1&v='+(q.delivered||q.version);
       player.src=src;player.load();
     }else if(q.job&&q.id&&!q.sending)followQuick(q);
   }
   function drawCoverOnCanvas(q){
     const canvas=wb$('fastPoster');if(!q||!canvas||!q.id||quick!==q)return;
     if(q.coverImg){canvas.getContext('2d').drawImage(q.coverImg,0,0);return}
-    const base=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token);
+    const base=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token)+'&v='+(q.coverVersion||q.version)+'&r='+(q.coverRevision||0);
     const thumb=new Image();
     thumb.onload=()=>{if(quick!==q)return;const c=wb$('fastPoster');if(c&&!q.coverImg)c.getContext('2d').drawImage(thumb,0,0)};
     thumb.src=base+'&thumb=1';
