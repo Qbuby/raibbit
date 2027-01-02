@@ -275,7 +275,7 @@
 
   /* ---------------------------------------------------------------- 视图 */
   const COUNTS = [1, 2, 4, 8, 16, 32];
-  const countOptions = (sel) => COUNTS.map((n) => `<option ${n === sel ? 'selected' : ''} value="${n}">${n} 条</option>`).join("");
+  const countOptions = (sel) => COUNTS.map((n) => `<option ${n === sel ? 'selected' : ''} value="${n}">${n} 批</option>`).join("");
   const renderNav = function () {
     const items = [["home", "home"], ...(RADAR_ENABLED ? [["tasks", "news"]] : []), ["works", "folder"], ["assets", "photo"], ...(user && user.role === "admin" ? [["admin", "folder"]] : [])];
     wb$("nav").innerHTML = `<div class="logo"><img class="wb-mark" alt="" src="{{MARK_DARK}}"><span>孢子AI</span></div>` +
@@ -332,7 +332,7 @@
       <textarea id="brief" aria-label="选题或原文" placeholder="输入选题和要求，或直接粘贴原文。例如，为什么同一条队，换到旁边就慢了？">${E(brief)}</textarea>
       ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材${homeImg||opts().background?' · 已选底图':''}${opts().logo?' · 已选 Logo':''}</div>` : ""}
       <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<label class="batchCount">视频生成数量 <select id="batchCount" aria-label="视频生成数量">${countOptions(batchCount)}</select></label><select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select>`:''}${RADAR_ENABLED?act('爆料雷达','rdhere','small','news'):''}</div>
-      <div class="row wrap">${act(isSample?["预览样片","预览图文","预览封面"][mode]:batchCount>1?(batchAnglesBusy?'正在拆解…':`拆解并生成 · ${batchCount} 条`):labels[mode],"start","primary","next")}${mode===0&&batchCount>1?act(batch.length&&!stale?'重新拆解角度':'拆解角度','wbBatchAngles','outline'):''}${act('添加素材 / Logo','assets','outline small','plus')}</div></div>
+      <div class="row wrap">${act(isSample?["预览样片","预览图文","预览封面"][mode]:batchCount>1?(batchAnglesBusy?'正在拆解…':`拆解并生成 · ${batchCount} 批`):labels[mode],"start","primary","next")}${mode===0&&batchCount>1?act(batch.length&&!stale?'重新拆解角度':'拆解角度','wbBatchAngles','outline'):''}${act('添加素材 / Logo','assets','outline small','plus')}</div></div>
       <small>${batchCount>1?'先拆解角度再按数量并发生成，关闭页面后后台继续处理。':'封面由 MiniMax 根据标题和分镜要点生成'}</small>${searchControl()}<details class="extras"><summary>更多选项</summary><input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求" value="${esc(direction)}">
       <input class="field" id="artDirection" maxlength="360" aria-label="封面风格" value="${esc(artDirection)}" placeholder="封面风格，例如，微距摄影，暖色逆光">
       ${mode===2?'':'<label><input id="aiPlate" type="checkbox" '+(aiPlate?'checked':'')+'> 没有底图时，用 MiniMax 另生成一张无字底图</label><br>'}
@@ -587,7 +587,7 @@
   document.addEventListener("input", (e) => {
     if (e.target.id === "brief") {
       const b = document.querySelector('[data-a="start"]');
-      if (b) b.innerHTML = (brief === sample && mode===0 ? "预览样片" : (mode===0&&batchCount>1?(batchAnglesBusy?'正在拆解…':`拆解并生成 · ${batchCount} 条`):labels[mode])) + icon("next");
+      if (b) b.innerHTML = (brief === sample && mode===0 ? "预览样片" : (mode===0&&batchCount>1?(batchAnglesBusy?'正在拆解…':`拆解并生成 · ${batchCount} 批`):labels[mode])) + icon("next");
     }
     if (e.target.id === "wbTaskKw") {
       taskFilter.q = e.target.value;
@@ -1050,7 +1050,7 @@
     const pages=carousel?d.slides.map((v,i)=>act('第 '+(i+1)+' 页','fastPage'+(i+1),'outline small')).join(''):'';
     const actions=ready?`<div class="row wrap">${video?act('下载视频','fastDownload','primary','down'):''}${hasCover?act('保存封面','fastCover',video?'outline':'primary'):''}${act('打包下载','fastSet','outline')}${act('复制文案','fastCopy','outline')}${video?act('精修','fastEdit','outline'):''}${video?act('继续繁衍','fastBreed','outline'):''}</div>
       ${q.breedBox?`<div class="box breedBox"><div class="between wrap"><b>继续繁衍 · 以这条为母本</b><button type="button" class="small outline" data-a="fastBreedClose">收起</button></div>
-        <p class="muted">围绕这条作品的主题和优势，拆出新的解读角度各出一条视频。</p>
+        <p class="muted">围绕这条作品的主题和优势，拆出新的解读角度各出一批视频。</p>
         <div class="row wrap"><label class="batchCount">繁衍数量 <select id="breedCount">${countOptions(q.breedCount||2)}</select></label>
         <button type="button" class="dark" data-a="fastBreedGo" ${q.busy?'disabled':''}>按角度拆解并生成</button></div>
         ${q.breedResult?`<div class="breedResult">${q.breedResult.map((r,i)=>`<div class="item"><small>${String(i+1).padStart(2,'0')}</small><div class="fill"><b>${esc(r.name||'')}</b>${r.error?`<br><small>${esc(r.error)}</small>`:''}</div><span class="pill">${r.error?'失败':'已排队'}</span>${r.id?`<button type="button" class="outline small" data-a="wbopenproj:${esc(r.id)}">查看</button>`:''}</div>`).join('')}</div>`:''}</div>`:''}
@@ -1210,7 +1210,7 @@
           const r=await api(path+'/breed',{version:q.version,count,requestId:randomId(),web:online,direction,artDirection,aiPlate,referenceRole:q.draft?.referenceRole||'style'});
           q.breedResult=r.items||[];
           await loadProjects();
-          toast(`已按角度提交 ${q.breedResult.filter(x=>x.id).length} 条繁衍视频`);
+          toast(`已按角度提交 ${q.breedResult.filter(x=>x.id).length} 批繁衍视频`);
         }catch(err){if(err.status===402)return openPayment();toast(err.message||'繁衍失败')}
         finally{q.busy=false;if(visible(q))showQuick()}
         return;
