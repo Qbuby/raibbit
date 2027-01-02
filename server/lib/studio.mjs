@@ -130,71 +130,86 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,videoA
       (async()=>{
         let success=false;
         try{
-          // Up to MAX_JOBS works run at once (MAX_OWNER per account); the rest wait in queue.
-          while(busy().length>=MAX_JOBS||busy().filter(j=>j.owner===u.id).length>=MAX_OWNER)await new Promise(resolve=>setTimeout(resolve,300));
-          job.phase=writing?'research':'cover';
-          if(writing){
-            const next=await plan(d.seed,{phase:v=>job.phase=v,report});
-            report('sources',{code:next.provenance.mode,count:next.provenance.used});
-            d={...d,draft:next,planned:true,error:'',reason:'',savedAt:new Date().toISOString()};
-            await put(file(id),d);
+          // Automatic recovery: transient story/cover/render failures retry up to 3 times with
+          // a short backoff, keeping the same version so the user doesn't have to click retry.
+          for(let attempt=0;attempt<3;attempt++){
+            let retry=false;
+            try{
+              // Up to MAX_JOBS works run at once (MAX_OWNER per account); the rest wait in queue.
+              while(busy().length>=MAX_JOBS||busy().filter(j=>j.owner===u.id).length>=MAX_OWNER)await new Promise(resolve=>setTimeout(resolve,300));
+              job.phase=writing?'research':'cover';
+              if(writing){
+                const next=await plan(d.seed,{phase:v=>job.phase=v,report});
+                report('sources',{code:next.provenance.mode,count:next.provenance.used});
+                d={...d,draft:next,planned:true,error:'',reason:'',savedAt:new Date().toISOString()};
+                await put(file(id),d);
+              }
+              validate(d.draft);
+              job.phase='cover';
+              const makePlate=!coverOnly&&d.output!=='cover'&&d.seed?.aiPlate&&d.draft.aiPlate!==false&&!d.draft.bg?'img_'+rand():'';
+              const art={...d.draft,output:coverOnly?'cover':d.output||'video',reference:d.draft.reference||d.seed?.reference||'',referenceRole:d.draft.referenceRole||d.seed?.referenceRole||'style',
+                artDirection:d.draft.artDirection||d.seed?.artDirection||'',makePlate,redraw};
+              const fingerprint=createHash('sha256').update(JSON.stringify([coverBrief(art),art.reference,art.logo])).digest('hex');
+              const oldVersion=d.coverVersion??(d.printVersion||0);
+              const reuse=!coverOnly&&oldVersion&&fingerprint===d.artFingerprint&&d.coverMode==='MINIMAX'&&
+                await stat(join(base,id+'.'+oldVersion+'.cover.png')).catch(()=>null);
+              await put(input,{...art,reuse:!!reuse});
+              const printed=await print(process.execPath,[printWorker,base,input,join(base,id+'.'+d.version)],{timeout:makePlate?300000:d.output==='carousel'?240000:150000,killSignal:'SIGKILL',maxBuffer:4*1024*1024});
+              const result=JSON.parse(printed.stdout);
+              if(!coverOnly&&!result.plate)d.plateIssue='';
+              if(result.plate){
+                report('plate',result.plate);
+                if(result.plate.code==='OK')d.draft.bg=makePlate;
+                d.plateIssue=imageErrors[result.plate.code]||'';
+              }
+              const cover=result.cover;
+              if(reuse){
+                await saveCopy(join(base,id+'.'+oldVersion+'.cover.png'),join(base,id+'.'+d.version+'.cover.png'));
+              }
+              report('cover',cover);
+              if(cover.code==='OK'||cover.code==='REUSED'){
+                d={...d,coverVersion:d.version,coverRevision:(d.coverRevision||0)+1,coverMode:'MINIMAX',coverModel:cover.model||d.coverModel,
+                  artFingerprint:fingerprint,coverIssue:'',error:'',reason:''};
+                if(!video&&!coverOnly||d.output==='cover')d.printVersion=d.version;
+              }else{
+                d={...d,coverVersion:oldVersion,coverIssue:imageErrors[cover.code]||imageErrors.IMAGE_FAILED};
+                if(d.output==='cover'&&oldVersion!==d.version){d.error=d.coverIssue;d.reason=cover.code}
+                if(!coverOnly&&d.output==='video')retry=true;
+              }
+              if(!coverOnly&&d.output==='carousel'){d.printVersion=d.version;report('pages',{code:'OK'});}
+              await put(file(id),d);
+              // A reprint on a delivered video also re-renders the film so its cover frame matches.
+              const reprintVideo=coverOnly&&video&&d.delivered===d.version&&!d.coverIssue;
+              if(!video||(coverOnly&&!reprintVideo)){if(!retry)break;continue}
+              job.phase='rendering';
+              r=videoAccess.reserve(u,w);
+              check(r.kind!=='payment_required','请解锁更多作品或返修首条',402);
+              const coverFile=d.coverVersion===d.version?join(base,id+'.'+d.version+'.cover.png'):'';
+              await put(input,{...d.draft,coverFile:coverFile&&await stat(coverFile).catch(()=>null)?coverFile:'',plateAuto:!!makePlate&&d.draft.bg===makePlate});
+              await encode([base,input,tmp],job,(stage,values)=>report(stage,values));
+              await rename(tmp,dest);
+              report('video',{code:'OK'});
+              await put(file(id),{...d,delivered:d.version,error:''});
+              success=true;break;
+            }catch(e){
+              const reason=job.phase==='rendering'?'RENDER_FAILED':job.phase==='cover'?'COVER_FAILED':e.code||'PLAN_FAILED';
+              report(job.phase,{code:reason});
+              if(e.trace&&!d.delivered&&!d.printVersion)d.draft.provenance=e.trace;
+              console.error('[studio]',id,job.phase,reason);
+              retry=true;
+              if(attempt<2){
+                report('retry',{code:'AUTO',attempt:attempt+1,wait:1200*(attempt+1)});
+                await new Promise(resolve=>setTimeout(resolve,1200*(attempt+1)));
+                continue;
+              }
+              if(job.phase!=='rendering'){
+                await put(file(id),{...d,coverIssue:coverOnly?'重绘中断，原有文件已保留。请检查制作日志。':d.coverIssue,reason,error:coverOnly?d.error:job.phase==='cover'?'图像处理异常，分镜已保存。请查看制作日志后重试。':e.status?e.message:'脚本未生成，请重试。'});
+                return;
+              }
+              await put(file(id),{...d,error:'合成失败，草稿和上次成片已保留。请检查字体、画面和编码服务后重试。'});
+            }
+            if(!retry)break;
           }
-          validate(d.draft);
-          job.phase='cover';
-          const makePlate=!coverOnly&&d.output!=='cover'&&d.seed?.aiPlate&&d.draft.aiPlate!==false&&!d.draft.bg?'img_'+rand():'';
-          const art={...d.draft,output:coverOnly?'cover':d.output||'video',reference:d.draft.reference||d.seed?.reference||'',referenceRole:d.draft.referenceRole||d.seed?.referenceRole||'style',
-            artDirection:d.draft.artDirection||d.seed?.artDirection||'',makePlate,redraw};
-          const fingerprint=createHash('sha256').update(JSON.stringify([coverBrief(art),art.reference,art.logo])).digest('hex');
-          const oldVersion=d.coverVersion??(d.printVersion||0);
-          const reuse=!coverOnly&&oldVersion&&fingerprint===d.artFingerprint&&d.coverMode==='MINIMAX'&&
-            await stat(join(base,id+'.'+oldVersion+'.cover.png')).catch(()=>null);
-          await put(input,{...art,reuse:!!reuse});
-          const printed=await print(process.execPath,[printWorker,base,input,join(base,id+'.'+d.version)],{timeout:makePlate?300000:d.output==='carousel'?240000:150000,killSignal:'SIGKILL',maxBuffer:4*1024*1024});
-          const result=JSON.parse(printed.stdout);
-          if(!coverOnly&&!result.plate)d.plateIssue='';
-          if(result.plate){
-            report('plate',result.plate);
-            if(result.plate.code==='OK')d.draft.bg=makePlate;
-            d.plateIssue=imageErrors[result.plate.code]||'';
-          }
-          const cover=result.cover;
-          if(reuse){
-            await saveCopy(join(base,id+'.'+oldVersion+'.cover.png'),join(base,id+'.'+d.version+'.cover.png'));
-          }
-          report('cover',cover);
-          if(cover.code==='OK'||cover.code==='REUSED'){
-            d={...d,coverVersion:d.version,coverRevision:(d.coverRevision||0)+1,coverMode:'MINIMAX',coverModel:cover.model||d.coverModel,
-              artFingerprint:fingerprint,coverIssue:'',error:'',reason:''};
-            if(!video&&!coverOnly||d.output==='cover')d.printVersion=d.version;
-          }else{
-            d={...d,coverVersion:oldVersion,coverIssue:imageErrors[cover.code]||imageErrors.IMAGE_FAILED};
-            if(d.output==='cover'&&oldVersion!==d.version){d.error=d.coverIssue;d.reason=cover.code}
-          }
-          if(!coverOnly&&d.output==='carousel'){d.printVersion=d.version;report('pages',{code:'OK'});}
-          await put(file(id),d);
-          // A reprint on a delivered video also re-renders the film so its cover frame matches.
-          const reprintVideo=coverOnly&&video&&d.delivered===d.version&&!d.coverIssue;
-          if(!video||(coverOnly&&!reprintVideo))return;
-          job.phase='rendering';
-          r=videoAccess.reserve(u,w);
-          check(r.kind!=='payment_required','请解锁更多作品或返修首条',402);
-          const coverFile=d.coverVersion===d.version?join(base,id+'.'+d.version+'.cover.png'):'';
-          await put(input,{...d.draft,coverFile:coverFile&&await stat(coverFile).catch(()=>null)?coverFile:'',plateAuto:!!makePlate&&d.draft.bg===makePlate});
-          await encode([base,input,tmp],job,(stage,values)=>report(stage,values));
-          await rename(tmp,dest);
-          report('video',{code:'OK'});
-          await put(file(id),{...d,delivered:d.version,error:''});
-          success=true;
-        }catch(e){
-          const reason=job.phase==='rendering'?'RENDER_FAILED':job.phase==='cover'?'COVER_FAILED':e.code||'PLAN_FAILED';
-          report(job.phase,{code:reason});
-          if(e.trace&&!d.delivered&&!d.printVersion)d.draft.provenance=e.trace;
-          console.error('[studio]',id,job.phase,reason);
-          if(job.phase!=='rendering'){
-            await put(file(id),{...d,coverIssue:coverOnly?'重绘中断，原有文件已保留。请检查制作日志。':d.coverIssue,reason,error:coverOnly?d.error:job.phase==='cover'?'图像处理异常，分镜已保存。请查看制作日志后重试。':e.status?e.message:'脚本未生成，请重试。'});
-            return;
-          }
-          await put(file(id),{...d,error:'合成失败，草稿和上次成片已保留。请检查字体、画面和编码服务后重试。'});
         }finally{
           try{
             if(r?.kind==='trial')videoAccess.conclude(u,{...w,terminal:true,activeJobs:0,hasDeliverable:success},r.ticket,success?'validated_video':'failed');
