@@ -683,7 +683,8 @@
     return mediaBlobUrl;
   }
   async function fetchFile(path){
-    const r=await fetch(prefix+path,{headers:{Authorization:'Bearer '+token}});
+    // A redraw may replace a work's files without increasing its version.
+    const r=await fetch(prefix+path,{headers:{Authorization:'Bearer '+token},...(path.startsWith('/works/')?{cache:'no-store'}:{})});
     if(!r.ok)throw Error('文件读取失败，请检查登录状态');
     return r.blob();
   }
@@ -951,11 +952,17 @@
   }
   names.quick='作品预览';
   const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('');
+  let detachPlayback=null;
   function releaseQuick(){
+    if(detachPlayback){detachPlayback();detachPlayback=null}
     clearTimeout(quickTimer);
     if(movieUrl)URL.revokeObjectURL(movieUrl);
     if(mediaBlobUrl)URL.revokeObjectURL(mediaBlobUrl);
     movieUrl='';mediaBlobUrl='';
+  }
+  function workMedia(q,file,preview=false){
+    const v=file==='movie'?(q.delivered||q.version):(q.coverVersion||q.version);
+    return prefix+'/works/'+q.id+'/'+file+'?token='+encodeURIComponent(token)+(preview?'&preview=1':'')+'&v='+v+'&r='+(q.coverRevision||0);
   }
   function visible(q){return page==='quick'&&quick===q}
   async function queueQuick(q){
@@ -1149,7 +1156,7 @@
       }
       const thumbnail=wb$('coverThumb');
       if(ready&&hasCover){
-        const base=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token)+'&v='+(q.coverVersion||q.version)+'&r='+(q.coverRevision||0);
+        const base=workMedia(q,'cover');
         if(thumbnail)thumbnail.src=base+'&thumb=1';
         if(showVideo){
           const player=wb$('fastPlayer');if(player)player.poster=base+'&thumb=1';
@@ -1164,35 +1171,53 @@
     }
     if(ready&&video){
       const player=wb$('fastPlayer'),spin=wb$('videoSpin'),vmsg=wb$('videoMsg');
-      let stalled=false;
-      const failVideo=()=>{
-        player.remove();spin?.remove();vmsg?.remove();
-        const msg=wb$('fastMsg');if(msg)msg.textContent=stalled?'成片加载超时，请刷新重试或下载 MP4 查看。':'当前浏览器无法播放，请下载 MP4 查看。';
+      let timer,delayed,usingFull=false,started=false,disposed=false;
+      const active=()=>!disposed&&visible(q)&&player.isConnected;
+      const stop=()=>{clearTimeout(timer);clearTimeout(delayed);timer=delayed=undefined};
+      detachPlayback=()=>{disposed=true;stop()};
+      const hide=()=>{stop();spin.remove();vmsg.remove()};
+      const show=label=>{
+        if(!active()||player.hidden)return;
+        vmsg.textContent=label;
+        if(!vmsg.isConnected)player.parentElement.append(spin,vmsg);
+      };
+      const giveUp=()=>{
+        if(!active())return;
+        hide();disposed=true;player.pause();player.removeAttribute('src');player.load();player.remove();
+        const msg=wb$('fastMsg');
+        if(msg)msg.textContent='成片加载超时或无法播放，请刷新重试或下载 MP4 查看。';
+        toast('成片暂时无法播放，请刷新重试或下载 MP4 查看。');
         drawCoverOnCanvas(q);
       };
-      const clearSpin=()=>{if(spin?.isConnected)spin.remove();if(vmsg?.isConnected)vmsg.remove()};
-      player.onerror=failVideo;
-      const timer=setTimeout(()=>{
-        if(!visible(q)||!player.isConnected||player.readyState>=2)return;
-        stalled=true;player.src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token)+'&v='+(q.delivered||q.version);
-        if(vmsg?.isConnected)vmsg.textContent='网络较慢，正在重新加载成片…';
-      },12000);
-      player.addEventListener('loadeddata',()=>{clearTimeout(timer);clearSpin()},{once:true});
-      player.onloadedmetadata=()=>{
-        clearTimeout(timer);clearSpin();
-        if(visible(q)&&player.isConnected){player.muted=true;player.play().catch(()=>{})}
+      const retry=()=>{
+        if(!active()||player.hidden)return;
+        if(usingFull||started)return giveUp();
+        stop();usingFull=true;
+        show('网络较慢，正在重新加载成片…');
+        timer=setTimeout(giveUp,12000);
+        player.src=workMedia(q,'movie');player.load();
       };
-      player.addEventListener('waiting',()=>{if(visible(q)&&vmsg?.isConnected){vmsg.textContent='网络缓冲中…';document.querySelector('.fastStage .screen')?.appendChild(vmsg)}});
-      player.addEventListener('playing',clearSpin);
-      player.addEventListener('canplay',clearSpin);
-      const src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token)+'&preview=1&v='+(q.delivered||q.version);
-      player.src=src;player.load();
+      player.onerror=retry;
+      player.onloadedmetadata=()=>{
+        if(active()&&!player.hidden){player.muted=true;player.play().catch(()=>{})}
+      };
+      player.addEventListener('loadeddata',()=>{if(active()&&!started)hide()},{once:true});
+      player.addEventListener('playing',()=>{started=true;hide()});
+      player.addEventListener('canplay',hide);
+      player.addEventListener('pause',hide);
+      player.addEventListener('waiting',()=>{
+        if(!active()||!started||player.paused||player.hidden||timer)return;
+        delayed=setTimeout(()=>show('网络缓冲中…'),250);
+        timer=setTimeout(giveUp,24000);
+      });
+      timer=setTimeout(retry,12000);
+      player.src=workMedia(q,'movie',true);player.load();
     }else if(q.job&&q.id&&!q.sending)followQuick(q);
   }
   function drawCoverOnCanvas(q){
     const canvas=wb$('fastPoster');if(!q||!canvas||!q.id||quick!==q)return;
     if(q.coverImg){canvas.getContext('2d').drawImage(q.coverImg,0,0);return}
-    const base=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token)+'&v='+(q.coverVersion||q.version)+'&r='+(q.coverRevision||0);
+    const base=workMedia(q,'cover');
     const thumb=new Image();
     thumb.onload=()=>{if(quick!==q)return;const c=wb$('fastPoster');if(c&&!q.coverImg)c.getContext('2d').drawImage(thumb,0,0)};
     thumb.src=base+'&thumb=1';
@@ -1251,7 +1276,7 @@
     const free=k==='fastPreview'||k==='fastCover'||k==='fastDownload'||k==='fastCopy'||k==='fastSet'||k==='fastSavePage'||k==='fastBreed'||k==='fastBreedClose'||k==='fastLog'||k.startsWith('fastTitle');
     if(!free&&q.busy)return;
     if(wb$('fastText'))q.note=wb$('fastText').value;
-    const stream=file=>prefix+'/works/'+q.id+'/'+file+'?token='+encodeURIComponent(token);
+    const stream=file=>workMedia(q,file);
     try{
       if(k==='fastRefPick')return wb$('fastRefFile')?.click();
       if(k==='fastRefClear'){for(const r of q.revRefs||[])try{URL.revokeObjectURL(r.url)}catch{};q.revRefs=[];return showQuick()}
@@ -1305,7 +1330,7 @@
       }
       if(k==='fastCopy'||k.startsWith('fastTitle')){
         const value=k==='fastCopy'?[q.draft.title,...q.draft.slides.map(s=>[s.head.replace(/\n/g,''),s.body].join('\n'))].join('\n\n'):q.draft.alternatives[Number(k.slice(9))];
-        try{await navigator.clipboard.writeText(value);toast('已复制')}catch{const lines=value.split(String.fromCharCode(10));const out=[];for(let i=0;i<lines.length;i++){out.push(lines[i]);if(i<lines.length-1)out.push(String.fromCharCode(13,10));}const bytes=new TextEncoder().encode(out.join(''));const a=document.createElement('a');const u=URL.createObjectURL(new Blob([bytes],{type:'text/plain;charset=utf-8'}));a.href=u;a.download='bitboth.txt';document.body.appendChild(a);a.click();a.remove();toast('剪贴板不可用，已改为下载文案文件')}return;
+        try{await navigator.clipboard.writeText(value);toast('已复制')}catch{const lines=value.split(String.fromCharCode(10));const out=[];for(let i=0;i<lines.length;i++){out.push(lines[i]);if(i<lines.length-1)out.push(String.fromCharCode(13,10));}const bytes=new TextEncoder().encode(out.join(''));save(new Blob([bytes],{type:'text/plain;charset=utf-8'}),'bitboth.txt');toast('剪贴板不可用，已改为下载文案文件')}return;
       }
       if(k==='fastPreview'){
         const v=wb$('fastPlayer');

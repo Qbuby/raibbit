@@ -32,18 +32,34 @@ const cards=[
   shot:{head:'“活到一万岁”\n是怎么算出来的？',body:'“理论上活一万年”多来自一个简化的算术：假设每年的死亡风险恒定为万分之一，那么平均等待时间就是一万年。这个结论完全依赖“风险始终不变”这个前提。现实中风险随年龄上升，所以它只是假设推演，不是对人类寿命的预测。',kind:'risk',a:'每年万分之一',b:'平均一万年',punch:'最贵的两个字，是“始终”',role:'算术拆解',hud:'前提是“风险始终不变”',visual:'stats',stats:[{value:'万分之一',label:'假设的每年死亡风险',tag:'假设'},{value:'一万年',label:'该假设下的平均等待时间',tag:'算术结果'}],mark:['风险恒定','假设推演'],poll:['信','不信','先看论文']}}
 ];
 // Only strip production directives (tone, length, title/cover wording). Content requirements
-// such as "重点讲…" or "保留…" stay in subject so research and drafting both see them.
+// such as "重点讲…" or "我想讲…" stay in subject and requirements so research and review both
+// see them, including items in a comma/顿号 list.
+const INTENT_CUE='(?:重点讲|主要讲|着重讲|专门讲|我想讲|我要讲|保留|要回答|核心是)';
+const PRODUCTION_DIR='(?:出个视频|做个视频|生成一[条个]|拍一[条个]|标题[、和]|文案要|风格要|封面要|要求[：:])';
+/** Extract content requirements ("重点讲A、B" -> ["A","B"]) from a clause. */
+function intentFrom(text){
+  const out=[],cue=new RegExp(INTENT_CUE);
+  const clauses=String(text).split(/[；。\n！？]/);
+  for(const clause of clauses){
+    if(!cue.test(clause))continue;
+    let clean=clause.replace(new RegExp('^.*?'+INTENT_CUE),'').trim();
+    clean=clean.split(new RegExp('(?<=.{2})'+PRODUCTION_DIR))[0]||clean;
+    for(const item of clean.split(/[，、]/)){
+      const t=item.replace(/^[：:，、\s]+|[。！？.!！?]+$/g,'').trim();
+      if(t.length>=2&&t.length<=40&&!new RegExp(PRODUCTION_DIR).test(t))out.push(t);
+    }
+  }
+  return [...new Set(out)];
+}
 export function splitIntent(raw,extra=''){
   const text=String(raw).trim();
   const m=/(?:[。！？；\n，,]|\s)(?=(?:请|帮我|给我)?(?:出个视频|做个视频|生成一[条个]|拍一[条个]|标题[、和]|文案要|风格要|封面要|要求[：:]))/.exec(text);
-  if(!m)return {subject:text,style:String(extra||'').slice(0,1800)};
+  if(!m)return {subject:text,style:String(extra||'').slice(0,1800),requirements:intentFrom(text)};
   const style=text.slice(m.index+1),subject=text.slice(0,m.index);
-  const keep=/(?:重点讲|主要讲|着重讲|专门讲|保留|要回答|核心是)/;
-  const pieces=style.split(/[，、；。\n]+/).filter(Boolean);
-  const kept=[],rest=[];
-  for(const p of pieces)keep.test(p)?kept.push(p):rest.push(p);
-  const cleanKept=kept.map(p=>p.replace(/^[^，、；。\n]{0,6}?(?:重点讲|主要讲|着重讲|专门讲|保留|要回答|核心是)/,'').trim()).filter(Boolean);
-  return {subject:[subject,...cleanKept].join(' ').trim()||text,style:[rest.join('，'),extra].filter(Boolean).join(' ').slice(0,1800),requirements:cleanKept};
+  const requirements=intentFrom(subject+' '+style);
+  const drop=new Set(requirements.flatMap(r=>r.split(/[、，]/).map(x=>x.trim())));
+  const rest=style.split(/[，、]/).map(x=>x.trim().replace(/[。！？]+$/,'')).filter(x=>x&&!drop.has(x));
+  return {subject:[subject,...requirements].filter(Boolean).join(' ').trim()||text,style:[rest.join('，'),extra].filter(Boolean).join(' ').slice(0,1800),requirements};
 }
 function parts(v){
   return (v.match(/[^。！？；\n]{1,154}[。！？；]?/gu)||[]).map(clean).filter(Boolean);
@@ -181,16 +197,27 @@ export async function plan(seed,{chat=proxyChat,fetcher=fetch,phase=()=>{},repor
   refs.push(...parts(intent.subject).slice(0,54).map(text=>({text,name:material?clean(seed.source).slice(0,35):'选题解析',url:goodUrl(seed.url)?seed.url:'',type:material?'用户材料':'选题'})));
   refs=refs.map((x,i)=>({...x,id:i+1}));
   check(refs.length,'请描述想做的主题');
-  // Extract the author's explicit content requirements (>=2 chars after the cue) so both the
-  // drafting prompt and the review gate check whether the chosen draft actually answers them.
-  const intentTerms=[...new Set([...(intent.requirements||[]),...(String(intent.subject).match(/(?:重点讲|主要讲|着重讲|专门讲|我想讲|我要讲|保留|要回答|核心是)[^，、；。\n]{2,40}/g)||[])
-    .map(x=>x.replace(/^(?:重点讲|主要讲|着重讲|专门讲|我想讲|我要讲|保留|要回答|核心是)/,'').trim())])]
-    .filter(x=>x.length>=2&&x.length<=32).slice(0,3);
+  // Check that the body actually explains the author's requested relationship, not just that the
+  // keywords appear in the title or cover. Synonyms of "聚集" are accepted for "聚集灵气".
+  const intentTerms=[...new Set([...(intent.requirements||[]),...intentFrom(String(intent.subject))])]
+    .map(x=>x.split('、').map(y=>y.trim()).filter(Boolean))
+    .flat().filter(x=>x.length>=2&&x.length<=40).slice(0,4);
+  const synonyms={聚集:['聚集','聚','富集','汇聚','集中','积'],灵气:['灵气','灵','聚灵']};
+  const bodyHas=(text,term)=>{
+    const parts=term.split(/(?=和)/).filter(Boolean).map(x=>x.replace(/^和/,'').trim());
+    return parts.every(part=>{
+      const keys=Object.keys(synonyms).filter(k=>part.includes(k));
+      if(!keys.length)return text.includes(part);
+      let needle=part;
+      for(const k of keys)needle=needle.split(k).join('('+synonyms[k].join('|')+')');
+      try{return new RegExp(needle).test(text)}catch{return text.includes(part)}
+    });
+  };
   const intentGaps=d=>{
     if(!intentTerms.length)return '';
-    const text=[d.title,d.cover,...d.slides.flatMap(s=>[s.head,s.body,s.punch])].join(' ');
-    const missing=intentTerms.filter(t=>!t.split('和').every(part=>text.includes(part)));
-    return missing.length?'作者明确要求的「'+missing.join('、')+'」没有在稿件里得到解释或回应，请围绕原要求重写，不要改成别的主题或只留关键词。':'';
+    const body=d.slides.flatMap(s=>[s.head,s.body,s.punch]).join(' ');
+    const missing=intentTerms.filter(t=>!bodyHas(body,t));
+    return missing.length?'作者明确要求的「'+missing.join('、')+'」没有在正文中得到解释或回应，请围绕原要求重写，不要只在标题里放关键词或改成别的主题。':'';
   };
   const meta={mode:'model',...trace};
   const subject=intent.subject,count=seed.slides.length;
