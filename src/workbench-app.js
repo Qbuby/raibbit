@@ -293,6 +293,29 @@
     wb$("page").innerHTML = views[page]();
     if (page === "editor") { paint(); minis(); setscene(); }
   }
+  /* 地址栏记住当前视图：刷新作品页仍停在原作品，而不是弹回首页 */
+  const hashRoute = () => { try { return decodeURIComponent(location.hash.replace(/^#\/?/, '')); } catch (e) { return ''; } };
+  function setHash(v) {
+    const want = v ? '#/' + v : '';
+    if (location.hash === want) return;
+    try { history.replaceState(null, '', location.pathname + location.search + want); } catch (e) { location.hash = want; }
+  }
+  function routeHash(k) {
+    if (k === 'quick') setHash(quick?.id ? 'work/' + quick.id : '');
+    else if (k === 'film') setHash(work?.id ? 'work/' + work.id : 'editor');
+    else setHash(k === 'home' ? '' : k);
+  }
+  async function openRoute(h) {
+    const m = /^work\/(film_[a-f0-9]{24})$/.exec(h || '');
+    if (m) {
+      if (!user) return go('home');
+      if (page === 'quick' && quick?.id === m[1]) return;
+      try { await openProject(m[1]); } catch (e) { toast(e.message || '作品无法打开'); go('home'); }
+      return;
+    }
+    if (['works', 'assets', 'admin'].includes(h)) return go(h);
+  }
+  window.addEventListener('hashchange', () => { openRoute(hashRoute()); });
   go = function (k) {
     if(page==='film'&&k!=='film'&&work?.dirty&&!work.busy&&!confirm("还有未保存的修改，确定离开吗？"))return;
     releaseQuick();
@@ -303,6 +326,7 @@
     if(!RADAR_ENABLED&&k==='tasks')k='home';
     if(k==='batch')k='home';
     pause(); page = k;
+    routeHash(k);
     renderNav(); renderTop();
     renderPage();
     window.scrollTo(0, 0);
@@ -329,7 +353,7 @@
     const stale=batch.length&&batchTopic!==String(brief||"").trim();
     return `<section id="home"><div class="hero"><h1>${['想做一批什么视频？','今天想讲清什么？','这张封面要讲什么？'][mode]}</h1><p>${['从选题到成片，附独立封面和资料出处。','自动排成一组长图，逐页预览和保存。','输入选题，自动提炼标题并排成竖版海报。'][mode]}${unlocked ? "本月已解锁 · 不限条数生成。" : "首条免费，返修也免费。"}</p>
       <div class="box compose"><div class="tabs">${modes.map((v, i) => act(v, "mode" + i, mode === i ? "on" : "", ["play", "news", "photo"][i])).join("")}</div>
-      <textarea id="brief" aria-label="选题或原文" placeholder="输入选题和要求，或直接粘贴原文。例如，为什么同一条队，换到旁边就慢了？">${E(brief)}</textarea>
+      <textarea id="brief" aria-label="选题或原文" autocomplete="off" placeholder="输入选题和要求，或直接粘贴原文。例如，为什么同一条队，换到旁边就慢了？">${E(brief)}</textarea>
       ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材${homeImg||opts().background?' · 已选底图':''}${opts().logo?' · 已选 Logo':''}</div>` : ""}
       <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<label class="batchCount">视频生成数量 <select id="batchCount" aria-label="视频生成数量">${countOptions(batchCount)}</select></label><select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select>`:''}${RADAR_ENABLED?act('爆料雷达','rdhere','small','news'):''}</div>
       <div class="row wrap">${act(isSample?["预览样片","预览图文","预览封面"][mode]:batchCount>1?(batchAnglesBusy?'正在拆解…':`拆解并生成 · ${batchCount} 条`):labels[mode],"start","primary","next")}${mode===0&&batchCount>1?act(batch.length&&!stale?'重新拆解角度':'拆解角度','wbBatchAngles','outline'):''}${act('添加素材 / Logo','assets','outline small','plus')}</div></div>
@@ -943,6 +967,7 @@
       if(!visible(q))return;
       const result=await api('/quick',{draft:q.draft,requestId:q.key});
       Object.assign(q,result);
+      if(q.id)setHash('work/'+q.id);
       if(!q.job&&q.id&&visible(q))await latest(q);
       await loadProjects();
     }catch(e){
@@ -1045,6 +1070,14 @@
       (p.events||[]).map(e=>'<p>'+esc(e.provider)+' · '+esc(codes[e.code]||e.code)+' · '+esc(e.count)+' 条</p>').join('')+
       (q.events||[]).filter(e=>e.stage!=='search').map(e=>'<div>'+esc(({queued:'入队',keywords:'拆题',sources:'实际采用',research:'资料',draft:'初稿',review:'终审',compose:'画面',cover:'封面',plate:'底图',pages:'图文页',video:'成片'})[e.stage]||e.stage)+'　'+esc([codes[e.code]||e.code,e.model,e.op,e.detail].filter(Boolean).join(' · '))+'　'+(e.elapsed/1000).toFixed(1)+' s</div>').join('')+'</details>';
   }
+  function breedBoxHtml(q){
+    if(!q.breedBox)return '';
+    return `<div class="box breedBox"><div class="between wrap"><b>继续繁衍 · 以这条为母本</b><button type="button" class="small outline" data-a="fastBreedClose">收起</button></div>
+        <p class="muted">围绕这条作品的主题和优势，拆出新的解读角度各出一条视频。</p>
+        <div class="row wrap"><label class="batchCount">繁衍数量 <select id="breedCount">${countOptions(q.breedCount||2)}</select></label>
+        <button type="button" class="dark" data-a="fastBreedGo" ${q.busy?'disabled':''}>按角度拆解并生成</button></div>
+        ${q.breedResult?`<div class="breedResult">${q.breedResult.map((r,i)=>`<div class="item"><small>${String(i+1).padStart(2,'0')}</small><div class="fill"><b>${esc(r.name||'')}</b>${r.error?`<br><small>${esc(r.error)}</small>`:''}</div><span class="pill">${r.error?'失败':'已排队'}</span>${r.id?`<button type="button" class="outline small" data-a="wbopenproj:${esc(r.id)}">查看</button>`:''}</div>`).join('')}</div>`:''}</div>`;
+  }
   function showQuick(){
     const q=quick;if(!q||!visible(q))return;
     releaseQuick();q.pageIndex=0;
@@ -1058,11 +1091,7 @@
     const heading=ready?(video?'视频':carousel?'图文':'封面')+((video||carousel)&&hasCover?'与封面':'')+'已生成':fail?(q.network?'正在等待连接':'还差一步'):phase==='queued'?'已排队':phase==='upload'?'保存素材':('正在'+steps[step]);
     const pages=carousel?d.slides.map((v,i)=>act('第 '+(i+1)+' 页','fastPage'+(i+1),'outline small')).join(''):'';
     const actions=ready?`<div class="row wrap">${video?act('下载视频','fastDownload','primary','down'):''}${hasCover?act('保存封面','fastCover',video?'outline':'primary'):''}${act('打包下载','fastSet','outline')}${act('复制文案','fastCopy','outline')}${video?act('精修','fastEdit','outline'):''}${video?act('继续繁衍','fastBreed','outline'):''}</div>
-      ${q.breedBox?`<div class="box breedBox"><div class="between wrap"><b>继续繁衍 · 以这条为母本</b><button type="button" class="small outline" data-a="fastBreedClose">收起</button></div>
-        <p class="muted">围绕这条作品的主题和优势，拆出新的解读角度各出一条视频。</p>
-        <div class="row wrap"><label class="batchCount">繁衍数量 <select id="breedCount">${countOptions(q.breedCount||2)}</select></label>
-        <button type="button" class="dark" data-a="fastBreedGo" ${q.busy?'disabled':''}>按角度拆解并生成</button></div>
-        ${q.breedResult?`<div class="breedResult">${q.breedResult.map((r,i)=>`<div class="item"><small>${String(i+1).padStart(2,'0')}</small><div class="fill"><b>${esc(r.name||'')}</b>${r.error?`<br><small>${esc(r.error)}</small>`:''}</div><span class="pill">${r.error?'失败':'已排队'}</span>${r.id?`<button type="button" class="outline small" data-a="wbopenproj:${esc(r.id)}">查看</button>`:''}</div>`).join('')}</div>`:''}</div>`:''}
+      <div id="breedSlot">${breedBoxHtml(q)}</div>
       ${pages?'<div class="row wrap">'+pages+act('保存当前页','fastSavePage','dark small')+'</div>':''}
       ${q.plateIssue?'<p role="alert">底图未生成，已沿用默认版面。'+esc(q.plateIssue)+'</p>':''}
       <div class="coverCard">${hasCover?'<button data-a="fastPreview" aria-label="放大封面"><img id="coverThumb" alt="独立封面"></button>':''}
@@ -1091,7 +1120,7 @@
        ${ok?resultSources(d):''}`;
     wb$('page').innerHTML=`<section class="fastStage">
       <div class="screen">${ok&&(hasCover||output!=='cover')?'<canvas id="fastPoster" width="1080" height="1920"></canvas>':'<div class="fastPulse"><i></i><i></i><i></i><i></i><i></i></div>'}
-        ${ready&&video?'<video id="fastPlayer" aria-label="成片预览" playsinline muted controls loop preload="metadata"></video><i class="videoSpin" id="videoSpin"></i><span class="videoMsg" id="videoMsg">正在加载成片…</span>':''}
+        ${ready&&video?'<video id="fastPlayer" aria-label="成片预览" playsinline muted controls loop preload="auto"></video><i class="videoSpin" id="videoSpin"></i><span class="videoMsg" id="videoMsg">正在加载成片…</span>':''}
         ${!ok?'<span>孢子AI</span>':!hasCover&&output==='cover'?'<span>等待封面</span>':!hasCover&&!(ready&&video)?'<span>分镜预览</span>':''}</div>
       <article><div class="eyebrow" role="status">${heading}${phase==='rendering'?'　'+Math.min(99,q.job.progress||0)+'%':''}</div>
       <h1>${esc(title.slice(0,84))}${title.length>84?'…':''}</h1>
@@ -1100,18 +1129,30 @@
     const canvas=wb$('fastPoster');
     if(canvas){
       q.coverImg=null;
-      if(output!=='cover')try{BitFilm.draw(canvas,d,2.55,q.images.bg,q.images.logo)}catch{toast('分镜预览暂时不可用')}
+      const showVideo=ready&&video;
+      if(output!=='cover'&&!showVideo){
+        try{
+          if(!q._off||q._bitmapFor!==d||q._bitmapBg!==q.images.bg||q._bitmapLogo!==q.images.logo){
+            const off=q._off||(q._off=document.createElement('canvas'));off.width=1080;off.height=1920;
+            BitFilm.draw(off,d,2.55,q.images.bg,q.images.logo);
+            q._bitmapFor=d;q._bitmapBg=q.images.bg;q._bitmapLogo=q.images.logo;
+          }
+          canvas.getContext('2d').drawImage(q._off,0,0);
+        }catch{toast('分镜预览暂时不可用')}
+      }
       const thumbnail=wb$('coverThumb');
       if(ready&&hasCover){
-        const coverSrc=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token);
-        new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=coverSrc}).then(img=>{
-          if(!canvas.isConnected)return;
-          q.coverImg=img;
-          if(!q.pageIndex)canvas.getContext('2d').drawImage(img,0,0);
-          const player=wb$('fastPlayer');
-          if(player)player.poster=coverSrc;
-          if(thumbnail)thumbnail.src=coverSrc;
-        }).catch(()=>{if(thumbnail)thumbnail.remove();toast('封面载入失败，请重试下载')});
+        const base=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token);
+        if(thumbnail)thumbnail.src=base+'&thumb=1';
+        if(showVideo){
+          const player=wb$('fastPlayer');if(player)player.poster=base+'&thumb=1';
+        }else{
+          new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=reject;im.src=base}).then(img=>{
+            if(!canvas.isConnected)return;
+            q.coverImg=img;
+            if(!q.pageIndex)canvas.getContext('2d').drawImage(img,0,0);
+          }).catch(()=>{if(thumbnail)thumbnail.remove();toast('封面载入失败，请重试下载')});
+        }
       }
     }
     if(ready&&video){
@@ -1119,15 +1160,28 @@
       const failVideo=()=>{
         player.remove();spin?.remove();vmsg?.remove();
         const msg=wb$('fastMsg');if(msg)msg.textContent='当前浏览器无法播放，请下载 MP4 查看。';
+        drawCoverOnCanvas(q);
       };
       player.onerror=failVideo;
       player.onloadedmetadata=()=>{
         spin?.remove();vmsg?.remove();
         if(visible(q)&&player.isConnected){player.muted=true;player.play().catch(()=>{})}
       };
-      const src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token);
+      const src=prefix+'/works/'+q.id+'/movie?token='+encodeURIComponent(token)+'&preview=1';
       player.src=src;player.load();
     }else if(q.job&&q.id&&!q.sending)followQuick(q);
+  }
+  function drawCoverOnCanvas(q){
+    const canvas=wb$('fastPoster');if(!q||!canvas||!q.id||quick!==q)return;
+    if(q.coverImg){canvas.getContext('2d').drawImage(q.coverImg,0,0);return}
+    const base=prefix+'/works/'+q.id+'/cover?token='+encodeURIComponent(token);
+    const thumb=new Image();
+    thumb.onload=()=>{if(quick!==q)return;const c=wb$('fastPoster');if(c&&!q.coverImg)c.getContext('2d').drawImage(thumb,0,0)};
+    thumb.src=base+'&thumb=1';
+    const full=new Image();
+    full.onload=()=>{if(quick!==q)return;q.coverImg=full;const c=wb$('fastPoster');if(c)c.getContext('2d').drawImage(full,0,0)};
+    full.onerror=()=>toast('封面载入失败，请重试下载');
+    full.src=base;
   }
   async function reviseQuick(q){
     const request=wb$('fastText').value.trim();
@@ -1175,22 +1229,34 @@
     if(!k?.startsWith('fast'))return;
     e.stopImmediatePropagation();e.preventDefault();
     const q=quick;
-    if(!q||q.busy)return;
+    if(!q)return;
+    const free=k==='fastPreview'||k==='fastCover'||k==='fastDownload'||k==='fastCopy'||k==='fastSet'||k==='fastSavePage'||k==='fastBreed'||k==='fastBreedClose'||k==='fastLog'||k.startsWith('fastTitle');
+    if(!free&&q.busy)return;
     if(wb$('fastText'))q.note=wb$('fastText').value;
+    const stream=file=>prefix+'/works/'+q.id+'/'+file+'?token='+encodeURIComponent(token);
     try{
       if(k==='fastRefPick')return wb$('fastRefFile')?.click();
       if(k==='fastRefClear'){for(const r of q.revRefs||[])try{URL.revokeObjectURL(r.url)}catch{};q.revRefs=[];return showQuick()}
       if(k.startsWith('fastRefDel:')){const i=Number(k.slice(11));const gone=(q.revRefs||[]).splice(i,1)[0];if(gone)try{URL.revokeObjectURL(gone.url)}catch{};return showQuick()}
       if(k==='fastEdit')return enter(q.draft,{coverIssue:q.coverIssue,coverVersion:q.coverVersion,coverRevision:q.coverRevision,id:q.id,version:q.version,history:q.history||[],delivered:q.delivered},q.images);
-      if(k==='fastDownload')return save(await fetchFile('/works/'+q.id+'/movie'),'孢子AI.mp4');
+      if(k==='fastDownload'){
+        const a=document.createElement('a');a.href=stream('movie');a.download='孢子AI.mp4';document.body.appendChild(a);a.click();a.remove();
+        return;
+      }
       const path='/works/'+q.id,canvas=wb$('fastPoster');
       if(k==='fastLog'){
         Object.assign(logState,{source:'server',publish:true,level:'all',q:q.id});
         return openLogs();
       }
       if(k==='fastSet'){
-        q.busy=true;
-        try{await downloadSet(q)}finally{q.busy=false}
+        if(q.packing)return toast('正在打包，请稍候…');
+        q.packing=true;
+        const btn=wb$('page').querySelector('[data-a="fastSet"]'),label=btn?btn.innerHTML:'';
+        if(btn){btn.disabled=true;btn.textContent='正在打包…'}
+        toast('正在打包，完成后会自动下载');
+        try{await downloadSet(q);toast('已开始下载')}
+        catch(err){toast(err.message||'打包失败')}
+        finally{q.packing=false;const b=wb$('page').querySelector('[data-a="fastSet"]');if(b){b.disabled=false;b.innerHTML=label}}
         return;
       }
       if(k==='fastCopy'||k.startsWith('fastTitle')){
@@ -1199,10 +1265,12 @@
       }
       if(k==='fastPreview'){
         const v=wb$('fastPlayer');
-        if(v){v.hidden=!v.hidden;if(v.hidden)v.pause();else v.play().catch(()=>{})}
         q.pageIndex=0;
-        if(q.coverImg)canvas.getContext('2d').drawImage(q.coverImg,0,0);
-        else toast('请等待封面载入');
+        if(v){
+          v.hidden=!v.hidden;
+          if(v.hidden){v.pause();drawCoverOnCanvas(q)}
+          else v.play().catch(()=>{});
+        }else drawCoverOnCanvas(q);
         return;
       }
       if(k.startsWith('fastPage')){
@@ -1213,16 +1281,20 @@
       }
       if(k==='fastSavePage'){
         if(!q.pageIndex)return toast('请先选择要保存的页');
-        return save(await fetchFile(path+'/page'+q.pageIndex),'page-'+q.pageIndex+'.png');
+        const a=document.createElement('a');a.href=stream('page'+q.pageIndex);a.download='page-'+q.pageIndex+'.png';document.body.appendChild(a);a.click();a.remove();
+        return;
       }
       if(k==='fastCover'){
         if(q.coverVersion!==q.version)return toast('请先生成封面');
-        return save(await fetchFile(path+'/cover'),'孢子AI-cover.png');
+        const a=document.createElement('a');a.href=stream('cover');a.download='孢子AI-cover.png';document.body.appendChild(a);a.click();a.remove();
+        return;
       }
-      if(k==='fastBreed'){q.breedBox=true;q.breedCount=q.breedCount||2;return showQuick()}
-      if(k==='fastBreedClose'){q.breedBox=false;return showQuick()}
+      if(k==='fastBreed'){q.breedBox=!q.breedBox;q.breedCount=q.breedCount||2;const s=wb$('breedSlot');if(s)s.innerHTML=breedBoxHtml(q);return}
+      if(k==='fastBreedClose'){q.breedBox=false;const s=wb$('breedSlot');if(s)s.innerHTML='';return}
       if(k==='fastBreedGo'){
         q.busy=true;
+        const slot=()=>wb$('breedSlot');
+        if(slot())slot().innerHTML=breedBoxHtml(q);
         try{
           const count=COUNTS.includes(+wb$('breedCount')?.value)?+wb$('breedCount').value:2;
           q.breedCount=count;
@@ -1231,7 +1303,7 @@
           await loadProjects();
           toast(`已按角度提交 ${q.breedResult.filter(x=>x.id).length} 条繁衍视频`);
         }catch(err){if(err.status===402)return openPayment();toast(err.message||'繁衍失败')}
-        finally{q.busy=false;if(visible(q))showQuick()}
+        finally{q.busy=false;if(visible(q)&&slot())slot().innerHTML=breedBoxHtml(q)}
         return;
       }
       if(k==='fastResearch'||k==='fastVariant'){
@@ -1474,7 +1546,8 @@
   document.head.appendChild(wbStyle);
   document.addEventListener("cancel",e=>{if(e.target.id==="wbAuth")resume=null},true);
   brief='';
+  const initialRoute=hashRoute();
   initDom();
   go(typeof page === "string" ? page : "home");
-  wbRefresh().catch(() => {});
+  wbRefresh().then(()=>openRoute(initialRoute)).catch(() => {});
 })();

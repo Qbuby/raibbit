@@ -23,6 +23,32 @@ const active=new Map(), locks=new Set(), agents=new Set();
 const printWorker=fileURLToPath(new URL('./print-worker.mjs',import.meta.url));
 const print=promisify(execFile);
 const worker=fileURLToPath(new URL('./film-worker.mjs',import.meta.url));
+// Small display copies for slow machines: a 360x640 JPEG cover thumb and a 540x960 preview MP4.
+// The full 1080x1920 PNG/MP4 stay for download; the page never decodes them just to show a poster.
+const thumbs=new Set(),previews=new Set();
+async function makeThumb(png,thumb){
+  if(thumbs.has(thumb))return false;
+  thumbs.add(thumb);
+  try{
+    const {loadImage,createCanvas}=await import('@napi-rs/canvas');
+    const img=await loadImage(png);
+    const c=createCanvas(360,640),x=c.getContext('2d');
+    x.drawImage(img,0,0,360,640);
+    await writeFile(thumb+'.part',c.toBuffer('image/jpeg',82));await rename(thumb+'.part',thumb);
+    return true;
+  }catch(e){console.error('[studio] thumb',e.message);return false}
+  finally{thumbs.delete(thumb)}
+}
+function makePreview(src,dest){
+  if(previews.has(dest))return;
+  previews.add(dest);
+  const tmp=dest+'.part.mp4';
+  execFile('ffmpeg',['-y','-hide_banner','-loglevel','error','-i',src,'-vf','scale=540:960:flags=bicubic','-c:v','libx264','-preset','veryfast','-crf','28','-pix_fmt','yuv420p','-an','-movflags','+faststart','-threads','1',tmp],{timeout:180000,killSignal:'SIGKILL'},async err=>{
+    previews.delete(dest);
+    if(err){await rm(tmp,{force:true}).catch(()=>{});console.error('[studio] preview',err.message);return}
+    try{await rename(tmp,dest)}catch(e){console.error('[studio] preview',e.message)}
+  });
+}
 // A batch of up to 20 angles runs a few works at once: LLM writing and image generation wait
 // on the network, while Hyperframes renders are CPU-bound. Two renders at a time fit the
 // 2 vCPU / 3 GB host; everything else can overlap around them.
@@ -90,11 +116,22 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
       const action=media[2];
       if(action==='movie'){
         if(!d.delivered)return sendJson(res,404,{error:'暂无成片'});
-        return sendFile(req,res,join(base,media[1]+'.'+d.delivered+'.mp4'),'video/mp4','bitboth.mp4','private, max-age=86400');
+        const full=join(base,media[1]+'.'+d.delivered+'.mp4');
+        if(url.searchParams.get('preview')==='1'){
+          const pv=join(base,media[1]+'.'+d.delivered+'.preview.mp4');
+          if(await stat(pv).catch(()=>null))return sendFile(req,res,pv,'video/mp4','bitboth.mp4','private, max-age=86400');
+          makePreview(full,pv);
+        }
+        return sendFile(req,res,full,'video/mp4','bitboth.mp4','private, max-age=86400');
       }
       const version=action==='cover'?(d.coverVersion??d.printVersion):d.printVersion;
       if(!version||version!==d.version||(action!=='cover'&&(d.output!=='carousel'||Number(action.at(-1))>d.draft.slides.length)))return sendJson(res,404,{error:'暂无图片'});
-      return sendFile(req,res,join(base,media[1]+'.'+version+'.'+action+'.png'),'image/png',action+'.png','private, max-age=86400');
+      const png=join(base,media[1]+'.'+version+'.'+action+'.png');
+      if(action==='cover'&&url.searchParams.get('thumb')==='1'){
+        const th=join(base,media[1]+'.'+version+'.cover.thumb.jpg');
+        if(await stat(th).catch(()=>null)||await makeThumb(png,th))return sendFile(req,res,th,'image/jpeg','cover.jpg','private, max-age=86400');
+      }
+      return sendFile(req,res,png,'image/png',action+'.png','private, max-age=86400');
     }
     const u=await requireUser(req),base=join(DATA,'studio-v1',u.id),method=req.method;
     await mkdir(base,{recursive:true});
@@ -197,6 +234,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
               }
               if(!coverOnly&&d.output==='carousel'){d.printVersion=d.version;report('pages',{code:'OK'});}
               await put(file(id),d);
+              if(d.coverVersion===d.version)makeThumb(join(base,id+'.'+d.version+'.cover.png'),join(base,id+'.'+d.version+'.cover.thumb.jpg')).catch(()=>{});
               // A reprint on a delivered video also re-renders the film so its cover frame matches.
               const reprintVideo=coverOnly&&video&&d.delivered===d.version&&!d.coverIssue;
               if(!video||(coverOnly&&!reprintVideo)){if(!retry)break;continue}
@@ -209,6 +247,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
               await rename(tmp,dest);
               report('video',{code:'OK'});
               await put(file(id),{...d,delivered:d.version,error:''});
+              makePreview(dest,join(base,id+'.'+d.version+'.preview.mp4'));
               success=true;break;
             }catch(e){
               const reason=job.phase==='rendering'?'RENDER_FAILED':job.phase==='cover'?'COVER_FAILED':e.code||'PLAN_FAILED';
@@ -234,7 +273,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
             if(r?.kind==='trial')videoAccess.conclude(u,{...w,terminal:true,activeJobs:0,hasDeliverable:success},r.ticket,success?'validated_video':'failed');
           }finally{
             active.delete(id);
-            await Promise.all([...[input,tmp,...(success&&d.delivered&&d.delivered!==d.version?[mp4(d.delivered)]:[])].map(f=>rm(f,{force:true})),rm(input+'.proj',{recursive:true,force:true})]);          }
+            await Promise.all([...[input,tmp,...(success&&d.delivered&&d.delivered!==d.version?[mp4(d.delivered),join(base,id+'.'+d.delivered+'.preview.mp4'),join(base,id+'.'+d.delivered+'.cover.thumb.jpg')]:[])].map(f=>rm(f,{force:true})),rm(input+'.proj',{recursive:true,force:true})]);          }
         }
       })().catch(e=>console.error('[studio]',e.message));
       return {...status(d),error:''};

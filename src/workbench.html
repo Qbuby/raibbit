@@ -258,7 +258,7 @@ if(x.dataset.ref!=null){ref[+x.dataset.ref].role=+x.value;batch=[]}
 if(x.id==='pick'){for(const f of x.files){if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>10*1024*1024){notice('请使用 10 MB 内的 PNG、JPG 或 WebP 图片');continue}const img=new Image(),url=URL.createObjectURL(f);img.src=url;try{await img.decode();ref.push({img,name:f.name,role:ref.length?1:0,url});batch=[]}catch{URL.revokeObjectURL(url);notice('文件解码失败')}}x.value='';go('assets')}});
 const sourceSupport='https://www.nih.gov/news-events/news-releases/composing-thoughts-mental-handwriting-produces-brain-activity-can-be-turned-into-text';
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='rdkw')bindRadar('rdapply')})
-go('home')
+/* 首屏由 workbench-app 渲染，这里不再先用样片数据画一遍首页 */
 </script>
 <!--WB_APP-->
 </html>
