@@ -55,8 +55,8 @@ try{
   let calls=0;
   const fetcher=async(url,opts)=>{calls++;assert(!JSON.parse(opts.body).query.includes('信雅达'));return Response.json({results:[{url:'https://example.org/test',content:'超市里排起了队。'}]})};
   const chat=async()=>response(JSON.stringify({panels}));
-  await plan(daily,{chat,fetcher});assert.equal(calls,0);
-  const fromWeb=await plan({...daily,web:true},{chat,fetcher});
+  await plan({...daily,web:false},{chat,fetcher});assert.equal(calls,0);
+  const fromWeb=await plan(daily,{chat,fetcher});
   assert.equal(calls,1);assert.equal(fromWeb.references[0].url,'https://example.org/test');
 }finally{if(save)process.env.TAVILY_API_KEY=save;else delete process.env.TAVILY_API_KEY}
 console.log('PASS: dense 3/4 scenes, editorial cards, intent split, reply-only, JSON repair, v2 visual data, ungrounded numbers, extractive route, optional search protocol');

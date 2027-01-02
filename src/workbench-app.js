@@ -117,7 +117,7 @@
   function wbLogout() {
     wb$('wbLogs')?.close();logState.data=null;logState.q='';logState.epoch++;
     if(wb$('logList'))wb$('logList').replaceChildren();
-    releaseQuick();quick=null;online=true;useReference=false;aiPlate=false;artDirection='';
+    releaseQuick();quick=null;useReference=false;aiPlate=false;artDirection='';
     stopFilm();work=null;homeImg=null;direction='';ref=[];resume=null;page="home";brief="";batch=[];draft="";realAssets=[];
     token = ""; user = null; access = null;
     try { localStorage.removeItem(LS_TOKEN); } catch (e) { /* 隐私模式 */ }
@@ -357,7 +357,7 @@
       ${ref.length ? `<div class="sourceLine">已选 ${ref.length} 份创作素材${homeImg||opts().background?' · 已选底图':''}${opts().logo?' · 已选 Logo':''}</div>` : ""}
       <div class="tools"><div class="row">${act(homeImg?'更换底图':'上传底图','fxHome','outline small','photo')}${homeImg?act('移除','fxHomeClear','small'):''}${mode===0?`<label class="batchCount">视频生成数量 <select id="batchCount" aria-label="视频生成数量">${countOptions(batchCount)}</select></label><select id="speed" aria-label="视频长度"><option value="12">约 15 秒 · 4 幕</option><option ${speed===9?'selected':''} value="9">约 12 秒 · 3 幕</option></select><select id="videoStyle" aria-label="画面风格"><option value="auto" ${videoStyle==='auto'?'selected':''}>智能直写</option><option value="classic" ${videoStyle==='classic'?'selected':''}>经典图解模板</option><option value="mini" ${videoStyle==='mini'?'selected':''}>极简卡片（旧版）</option></select>`:''}${RADAR_ENABLED?act('爆料雷达','rdhere','small','news'):''}</div>
       <div class="row wrap">${act(isSample?["预览样片","预览图文","预览封面"][mode]:batchCount>1?(batchAnglesBusy?'正在拆解…':`拆解并生成 · ${batchCount} 条`):labels[mode],"start","primary","next")}${mode===0&&batchCount>1?act(batch.length&&!stale?'重新拆解角度':'拆解角度','wbBatchAngles','outline'):''}${act('添加素材 / Logo','assets','outline small','plus')}</div></div>
-      <small>${batchCount>1?'先拆解角度再按数量并发生成，关闭页面后后台继续处理。':'封面由 MiniMax 根据标题和分镜要点生成'}</small>${searchControl()}<details class="extras"><summary>更多选项</summary><input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求" value="${esc(direction)}">
+      <small>${batchCount>1?'先拆解角度再按数量并发生成，关闭页面后后台继续处理。':'封面由 MiniMax 根据标题和分镜要点生成'}</small><div class="lookup"><small>默认联网检索资料：从选题前 240 字提取关键词并发送到外部搜索服务，资料仅用于核对事实。</small></div><details class="extras"><summary>更多选项</summary><input class="field" id="fxDirection" maxlength="1000" aria-label="创作要求" placeholder="补充风格、受众或表达要求" value="${esc(direction)}">
       <input class="field" id="artDirection" maxlength="360" aria-label="封面风格" value="${esc(artDirection)}" placeholder="封面风格，例如，微距摄影，暖色逆光">
       ${mode===2?'':'<label><input id="aiPlate" type="checkbox" '+(aiPlate?'checked':'')+'> 没有底图时，用 MiniMax 另生成一张无字底图</label><br>'}
       ${ref.some(x=>x.role>=2)?'<label><input id="useReference" type="checkbox" '+(useReference?'checked':'')+'> 我有授权，同意将最后一张人物或风格参考图发给 MiniMax 制作封面</label>':'<small>可添加人物或风格参考图，Logo 会原样叠加</small>'} ${act('添加素材','assets','outline small','plus')}</details></div>
@@ -450,7 +450,6 @@
     const text = [t.title, t.angleTitle ? "角度：" + t.angleTitle : "", t.summary || ""].filter(Boolean).join("\n");
     await loadAccess();
     if(access?.plan!=="unlimited"&&access?.trialState==="used")return openPayment();
-    if(online&&!t.locked&&!confirm('将从该选题前 240 字提取检索词发送至搜索服务。取消后可在首页关闭联网。'))return;
     if(t.locked)return toast("请先认领并查看原始材料");
     await openGeneration(text,[t.sourceName,t.date].filter(Boolean).join(" · "),t.url||"");
   }
@@ -498,7 +497,7 @@
     sendingBatch=true;
     try{
       const rows=await resolveAngles(),topic=String(brief||"").trim();
-      const data={web:online,direction,...artOptions(),style:videoStyle,slides:Array.from({length:speed/3},blank)};
+      const data={web:true,direction,...artOptions(),style:videoStyle,slides:Array.from({length:speed/3},blank)};
       const images={bg:homeImg||opts().background,logo:opts().logo,reference:useReference?ref.filter(x=>x.role>=2).at(-1)?.img:null};
       const list=rows.map(r=>({brief:topic,direction:angleDirection(r),name:r.name}));
       const fingerprint=JSON.stringify([list,data,images.bg?.src,images.logo?.src,images.reference?.src]);
@@ -537,7 +536,7 @@
       else if (id === "authclose") {resume=null;wb$("wbAuth")?.close();}
       else if (id === "authtab") { authMode = el.dataset.mode === "register" ? "register" : "login"; renderAuthDialog(); }
       else if (id === "authsubmit") await submitAuth();
-      else if (id === "new") { online=true;useReference=false;aiPlate=false;artDirection='';direction="";homeImg=null;ref=[];linkedBrief = null; brief = ""; batch=[];batchTopic='';batchCount=1; mode = 0; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
+      else if (id === "new") { useReference=false;aiPlate=false;artDirection='';direction="";homeImg=null;ref=[];linkedBrief = null; brief = ""; batch=[];batchTopic='';batchCount=1; mode = 0; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
       else if (id === "sample") { linkedBrief = null; brief = sample; go("home"); }
       else if (id === "clear") { linkedBrief = null; brief = ""; go("home"); setTimeout(() => wb$("brief")?.focus(), 60); }
       else if (id === "start") await handleStart();
@@ -903,7 +902,6 @@
     if(x.id==='useReference'){useReference=x.checked;return}
     if(x.id==='aiPlate'){aiPlate=x.checked;return}
     if(x.id==='artDirection'){artDirection=x.value;return}
-    if(x.id==='fastWeb'){online=x.checked;return}
     if(x.id==='fxDirection'){direction=x.value;return}
     if(!w||page!=='film')return;
     if(x.id==='fxSeek'){stopFilm();seekFilm(+x.value);return}
@@ -944,12 +942,9 @@
   document.head.appendChild(style);
 
   // Prompt → durable work → result. The form editor is an explicit secondary action.
-  let quick=null, quickTimer, movieUrl='', mediaBlobUrl='', online=true, useReference=false, aiPlate=false, artDirection='';
+  let quick=null, quickTimer, movieUrl='', mediaBlobUrl='',useReference=false, aiPlate=false, artDirection='';
   const artOptions=()=>({aiPlate,artDirection,referenceRole:ref.filter(x=>x.role>=2).at(-1)?.role===2?'person':'style'});
   const outputs=['video','carousel','cover'],labels=['生成视频','生成图文','生成封面'];
-  function searchControl(){
-    return `<div class="lookup"><label><input id="fastWeb" type="checkbox" ${online?'checked':''}> 联网找资料</label><small>从选题前 240 字提取关键词并发送到外部搜索服务，私密原文请关闭。</small></div>`;
-  }
   names.quick='作品预览';
   const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(12)),v=>v.toString(16).padStart(2,'0')).join('');
   let detachPlayback=null;
@@ -983,7 +978,7 @@
     }finally{q.sending=false;if(visible(q))showQuick()}
   }
   function startQuick(text,source,url,row,images,angle=null){
-    const draft={brief:text,source,url,direction:angle?angleDirection(angle):direction,output:row||source?'video':outputs[mode],web:online,...artOptions(),slides:Array.from({length:speed/3},blank)};
+    const draft={brief:text,source,url,direction:angle?angleDirection(angle):direction,output:row||source?'video':outputs[mode],web:true,...artOptions(),slides:Array.from({length:speed/3},blank)};
     const q={draft,prompt:text,images,row,key:randomId(),job:{phase:'upload'},...(angle?{angleName:angle.name}:{})};
     quick=q;go('quick');return queueQuick(q);
   }
@@ -1381,7 +1376,7 @@
         const slot=()=>wb$('breedSlot');
         if(slot())slot().innerHTML=breedBoxHtml(q);
         try{
-          const r=await api(path+'/breed',{version:q.version,count,requestId:randomId(),web:online,direction,artDirection,aiPlate,referenceRole:q.draft?.referenceRole||'style'});
+          const r=await api(path+'/breed',{version:q.version,count,requestId:randomId(),web:true,direction,artDirection,aiPlate,referenceRole:q.draft?.referenceRole||'style'});
           q.breedResult=(r.items||[]).map((item,i)=>({...item,name:r.angles?.[i]?.title||item.name}));
           await loadProjects();
           toast(`已按角度提交 ${q.breedResult.filter(x=>x.id).length} 条繁衍视频`);
@@ -1403,7 +1398,7 @@
         return;
       }
       if(k==='fastRevise')return await reviseQuick(q);
-      if(k==='fastBack'){online=q.draft.web===true;brief=q.prompt||q.draft.brief;speed=q.draft.slides.length*3;videoStyle=q.draft.style||'auto';homeImg=q.images.bg;mode=outputs.indexOf(q.output||q.draft.output||"video");direction=q.direction||q.draft.direction||'';return go('home')}
+      if(k==='fastBack'){brief=q.prompt||q.draft.brief;speed=q.draft.slides.length*3;videoStyle=q.draft.style||'auto';homeImg=q.images.bg;mode=outputs.indexOf(q.output||q.draft.output||"video");direction=q.direction||q.draft.direction||'';return go('home')}
       if(k==='fastRetry'){
         if(!q.id)return await queueQuick(q);
         if(q.network){q.network=false;return await latest(q)}

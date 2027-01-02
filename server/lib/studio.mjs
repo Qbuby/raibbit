@@ -296,7 +296,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
         const style=['auto','classic','mini'].includes(draft.style)?draft.style:'auto';
         const seed={...BitFilm.example(draft.slides.length*3),brief:draft.brief.trim(),title:'',source:String(draft.source||'').slice(0,36),url:String(draft.url||'').slice(0,500),
           output,style,aiPlate:draft.aiPlate===true,reference:draft.reference||'',referenceRole:draft.referenceRole==='person'?'person':'style',
-          artDirection:String(draft.artDirection||'').trim().slice(0,360),web:draft.web===true,direction:String(draft.direction||'').slice(0,1000),bg:draft.bg||'',logo:draft.logo||'',angle:String(draft.angle||'').slice(0,24),
+          artDirection:String(draft.artDirection||'').trim().slice(0,360),web:draft.web!==false,direction:String(draft.direction||'').slice(0,1000),bg:draft.bg||'',logo:draft.logo||'',angle:String(draft.angle||'').slice(0,24),
           slides:draft.slides.map(()=>({head:'',body:'',a:'',b:'',quote:'',kind:'flow'}))};
         return await launch({id,rootId:id,output,batchId,version:1,draft:seed,seed,history:[],ownerId:u.id,savedAt:new Date().toISOString()},true,!!batchId);
       }finally{locks.delete(id)}
@@ -435,7 +435,7 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
         const list=angleReq.angles.slice(0,count);
         const requestId=String(payload.requestId||'');
         check(/^[a-f0-9]{24}$/.test(requestId),'请刷新后再试');
-        const draft={web:payload.web===true,direction:String(payload.direction||'').slice(0,1000),
+        const draft={web:payload.web!==false,direction:String(payload.direction||'').slice(0,1000),
           aiPlate:payload.aiPlate===true,artDirection:String(payload.artDirection||'').slice(0,360),
           referenceRole:payload.referenceRole==='person'?'person':'style',style:d.draft.style||'auto',
           bg:d.draft.bg||'',logo:d.draft.logo||'',reference:d.seed?.reference||d.draft.reference||'',

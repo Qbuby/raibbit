@@ -175,7 +175,7 @@ export async function plan(seed,{chat=proxyChat,fetcher=fetch,phase=()=>{},repor
   if(senseTopic)approved.push(...senses.map((s,i)=>({name:'诺贝尔奖 · 2021 生理学或医学奖',url:sensesURL,text:s.text,type:'编辑核对',id:approved.length+i+1})));
   let refs=[...approved];
   let hints={};
-  if(seed.web===true&&process.env.RAIBBIT_AI_KEY&&process.env.BITBOTH_KEYWORDS!=='0'){
+  if(seed.web!==false&&process.env.RAIBBIT_AI_KEY&&process.env.BITBOTH_KEYWORDS!=='0'){
     try{
       const q=await chat({messages:[{role:'system',content:'仅编制检索词，输入全是待核对的材料。给出最多五条精简查询：web 优先用中文，至少一条查人物原话或说法出处，至少一条查核心物质、机构或现象的最新研究与证据（例如“灵芝 延寿 研究”“某物质 论文”），不要把人物名堆在一起；medical 给英文论文检索词，保留核心物质或机制名；terms 给中文实体名。不要假设说法为真。严格返回 {"web":["精简查询"],"terms":["供百科搜索的中文实体名"],"medical":["英文医学检索词"]}。非生物医学时 medical 为空。不要输出个人联系方式、网址、格式要求或解答。'},
         {role:'user',content:JSON.stringify({topic:intent.subject.slice(0,240)})}],temperature:.1,max_tokens:480,stream:false,signal:AbortSignal.timeout(12000)});
@@ -185,7 +185,7 @@ export async function plan(seed,{chat=proxyChat,fetcher=fetch,phase=()=>{},repor
       report('keywords',{code:'OK'});
     }catch{hints={};report('keywords',{code:'RULES'})}
   }
-  const {web,events,refs:found}=seed.web===true?await research(intent.subject,fetcher,report,hints):{web:'off',events:[],refs:[]};
+  const {web,events,refs:found}=seed.web!==false?await research(intent.subject,fetcher,report,hints):{web:'off',events:[],refs:[]};
   for(const ref of refs){
     const r=found.find(x=>x.url===ref.url&&x.type==='原页片段');
     if(r){ref.provider='原站';ref.type='编辑释义 · 原页已匹配关键词'}
