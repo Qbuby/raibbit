@@ -1112,22 +1112,21 @@
         <div class="fill"><b>${hasCover?'封面 · 1080 × 1920':'封面待生成'}</b><br>
         <small>${hasCover?(q.coverMode==='MINIMAX'?esc(q.coverModel)+' · 发布前请核对图中文字':'旧版封面，可用 MiniMax 重绘'):''}</small>
         ${q.coverIssue?'<p role="alert">'+(hasCover?'重绘未完成，已保留原图。':'')+esc(q.coverIssue)+'</p>':''}
-        <input class="field" id="redraw" value="${esc(q.coverIssue?q.redraw||'':'')}" aria-label="重绘要求" maxlength="360" placeholder="只改封面，例如：标题改成「新标题」、要有科技感、主体放大">
         ${hasCover?act('切换预览','fastPreview','small'):''}${act(hasCover?'重新生成封面':'补做封面','fastVariant','small')}</div></div>
       ${d.alternatives?.length?'<details><summary>更多发布标题</summary>'+d.alternatives.map((t,i)=>'<p>'+esc(t)+act('复制','fastTitle'+i,'small')+'</p>').join('')+'</details>':''}
-      <div class="reply"><b>哪里想再改改？</b><textarea id="fastText" maxlength="1000" placeholder="比如，只改第二幕，用生活中的例子解释；也可直接补充出处、事实和要强调的重点。">${esc(q.note||'')}</textarea>
+      <div class="reply"><b>告诉 AI 导演想改什么</b><textarea id="fastText" maxlength="1100" placeholder="直接说要改的内容：封面标题改成「新标题」、封面换成科技感；第二幕正文改得更生活化；第三幕代码动画改成对照图；也可补充出处、事实和要强调的重点。">${esc(q.note||'')}</textarea>
         <div class="revRefs">
-          <div class="row wrap"><button type="button" class="outline small" data-a="fastRefPick">${icon('up')}添加参考物</button>${(q.revRefs||[]).length?`<button type="button" class="small outline" data-a="fastRefClear">清空</button>`:''}<small>可上传参考图、Logo 或底图，点「修改并生成」时一并应用</small></div>
+          <div class="row wrap"><button type="button" class="outline small" data-a="fastRefPick">${icon('up')}添加参考物</button>${(q.revRefs||[]).length?`<button type="button" class="small outline" data-a="fastRefClear">清空</button>`:''}<small>可上传参考图、Logo 或底图，一并应用</small></div>
           ${(q.revRefs||[]).map((r,i)=>`<div class="revRefItem"><img alt="" src="${r.url}"><select data-frefrole="${i}" aria-label="参考物用途">${[['3','参考图（风格）'],['2','人物参考'],['0','Logo'],['1','底图']].map(([v,l])=>`<option value="${v}" ${+r.role===+v?'selected':''}>${l}</option>`).join('')}</select><button type="button" class="small outline" data-a="fastRefDel:${i}">移除</button></div>`).join('')}
           <input type="file" id="fastRefFile" accept="image/png,image/jpeg,image/webp" multiple hidden>
         </div>
-        <div class="between wrap"><small>AI 导演 · 保留当前作品</small><button data-a="fastRevise" class="dark" ${q.busy?'disabled':''}>${q.busy?'正在修改…':'修改并生成'}</button></div></div>
+        <div class="between wrap"><small>封面标题 / 画风 / 内容文案 / 代码动画，一句话说清即可</small><button data-a="fastRevise" class="dark" ${q.busy?'disabled':''}>${q.busy?'正在修改…':'修改并生成'}</button></div>
+        ${(q.history||[]).length?`<details class="revHistory"><summary>对话与修改记录（${q.history.length}）</summary>${q.history.slice(-8).map((h,i)=>`<p><b>${esc(h.who)}</b>　${esc(h.text)}</p>`).join('')}</details>`:''}</div>
       <div id="fastMsg" role="status">${esc(q.message||'')}</div>
       ${d.provenance?.mode==='editorial'?'<small>模型未交付完整脚本，本条采用已审校的专题素材。</small>':''}
       ${d.provenance?.mode==='extract'?'<small>模型未交付完整脚本，本条使用原文摘编。</small>':''}
       ${resultSources(d)}`:
       fail?`<p role="alert">${esc(q.error||'任务中断，已保留选题。')}</p>
-        ${output==='cover'&&q.planned&&ok?'<input id="redraw" class="field" maxlength="360" placeholder="可补充新的封面要求">':''}
         <div class="row wrap">${!q.network&&output==='cover'&&q.planned&&ok?act('重试封面','fastVariant','primary'):act(q.network?'重新连接':ok?'重试合成':'重新生成','fastRetry','primary')}${act('修改要求','fastBack','outline')}${ok&&video?act('精修','fastEdit','outline'):''}${q.delivered?act('下载上版视频','fastDownload','outline'):''}${hasCover?act('保存封面','fastCover','outline'):''}</div>`:
       `<div class="timeline">${steps.map((v,i)=>'<span class="'+(step>=i?'running':'')+'">'+v+'</span>').join('')}</div>
        <p class="muted">${q.id?'已保存，可以离开。稍后从「我的作品」查看。':'正在提交，请稍候。'}</p>
@@ -1227,7 +1226,7 @@
     full.src=base;
   }
   async function reviseQuick(q){
-    const request=wb$('fastText').value.trim();
+    const request=wb$('fastText')?.value.trim()||'';
     const refs=(q.revRefs||[]).slice();
     if(!request&&!refs.length)return toast('请写一句修改要求，或添加参考物');
     if(q.busy)return;
@@ -1235,7 +1234,9 @@
     const btn=wb$('page').querySelector('[data-a=fastRevise]');
     if(btn){btn.disabled=true;btn.textContent='正在修改…'}
     try{
-      const history=q.history||[],draft=q.draft;
+      const history=q.history||[],draft=q.draft,path='/works/'+q.id;
+      const isCoverOnly=/^只改封面/.test(request)||(/^(?:封面|把封面)/.test(request)&&!/第[一二三四1234]幕|正文|分镜|文案/.test(request));
+      const hasCover=!!q.coverVersion&&q.coverVersion===q.version;
       const attachments={};
       if(refs.length){
         const holder={draft:{},images:{}};
@@ -1248,22 +1249,33 @@
         Object.assign(attachments,holder.draft);
       }
       let r={reply:'',proposal:null};
-      if(request){
+      if(request&&!isCoverOnly){
         const m=/只(?:改|修改|调整|重写)?第?([一二三四1234])幕/.exec(request);
         const scope=m?(Number(m[1])||' 一二三四'.indexOf(m[1])):0;
         r=await api('/direct',{draft,request,scope,history,initial:false});
         if(!visible(q))return;
       }
+      const turns=[...history,{who:'我',text:request||'（上传参考物）'},{who:'导演',text:r.reply||'已应用参考物'}].slice(-12);
+      // Cover-only instructions (including title, style, subject) go through the cover reprint
+      // pipeline; they must not re-run the whole script or touch the existing video's copy.
+      if(isCoverOnly&&hasCover&&!Object.keys(attachments).length){
+        const state=await api(path+'/reprint',{version:q.version,coverRevision:q.coverRevision||0,redraw:request});
+        Object.assign(q,state,{history:turns,note:'',message:'已按你的要求重绘封面，正在生成…',revRefs:[]});
+        toast('已提交封面重绘');
+        return;
+      }
       if(!r.proposal&&!Object.keys(attachments).length){q.message=r.reply;return}
       const next=structuredClone(r.proposal||draft);
       Object.assign(next,attachments);
-      const turns=[...history,{who:'我',text:request||'（上传参考物）'},{who:'导演',text:r.reply||'已应用参考物'}].slice(-12);
-      const path='/works/'+q.id;
       const saved=await api(path,{version:q.version,draft:next,history:turns},'PUT');
       Object.assign(q,saved,{history:turns,draft:next,note:'',message:r.reply||'已应用参考物，正在重新生成',revRefs:[]});
       for(const x of refs)try{URL.revokeObjectURL(x.url)}catch{}
       const job=await api(path+'/render',{version:q.version});
       Object.assign(q,job);
+      // A mixed request can also change the cover; if it has a cover title cue, reprint it too.
+      if(hasCover&&/封面标题|封面上的字|封面文案|封面换成|封面改/.test(request)){
+        toast('文案与动画已提交，封面将随终稿一起更新');
+      }
     }catch(e){q.message=e.message;q.error=e.message}
     finally{q.busy=false;if(visible(q))showQuick()}
   }
@@ -1380,11 +1392,12 @@
       if(k==='fastResearch'||k==='fastVariant'){
         q.busy=true;
         try{
-          if(k==='fastVariant')q.redraw=wb$('redraw')?.value||'';
+          if(k==='fastVariant')q.redraw=wb$('fastText')?.value.trim()||'重新生成封面';
           if(k==='fastResearch'&&!confirm('从原选题前 240 字提取检索词并发送至外部搜索服务，重新撰稿后将更新此作品。继续吗？'))return;
           const action=k==='fastResearch'?'replan':'reprint';
           const state=await api(path+'/'+action,{version:q.version,coverRevision:q.coverRevision||0,redraw:q.redraw||''});
-          Object.assign(q,state,{pageIndex:0,coverImg:null});
+          Object.assign(q,state,{pageIndex:0,coverImg:null,note:q.redraw||''});
+          if(k==='fastVariant')q.history=[...(q.history||[]),{who:'我',text:q.redraw},{who:'导演',text:'已提交封面重绘'}].slice(-12);
           if(visible(q))await latest(q);
         }finally{q.busy=false;const b=wb$('page').querySelector('[data-a=fastRevise]');if(b){b.disabled=false;b.textContent='修改并生成'}}
         return;
@@ -1429,6 +1442,7 @@
   .fastStage .revRefs{margin:8px 0 4px;display:flex;flex-direction:column;gap:8px}
   .breedBox{margin:14px 0 4px;background:#f4f7f4}.breedBox .row{margin-top:12px}.breedResult{margin-top:12px;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}  .fastStage .revRefs .row{margin-top:0;gap:8px;align-items:center}
   .fastStage .revRefs small{color:#586961;font-size:12px}
+  .fastStage .revHistory{margin-top:12px;border-top:1px solid #e6eae4;padding-top:8px;color:#526059;font-size:13px}.fastStage .revHistory p{margin:4px 0}
   .revRefItem{display:flex;align-items:center;gap:10px;background:#f4f7f4;border-radius:10px;padding:6px 8px}
   .revRefItem img{width:54px;height:54px;object-fit:cover;border-radius:6px;display:block}
   .revRefItem select{padding:6px 8px;border:1px solid #d9e0da;border-radius:8px;background:#fcfdfa;font-size:13px}

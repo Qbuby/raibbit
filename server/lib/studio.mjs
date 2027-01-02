@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash,randomBytes} from 'node:crypto';
 import {execFile} from 'node:child_process';
-import {direct,check,validate} from './director.mjs';
+import {direct,splitRevision,check,validate} from './director.mjs';
 
 const rand=()=>randomBytes(12).toString('hex');
 const read=async path=>JSON.parse(await readFile(path,'utf8'));
@@ -79,6 +79,7 @@ function encode(args,job,onEvent){
   });
 }
 // "把标题改成'…'" typed into the cover box is a cover-title edit, not just a style hint.
+const STYLE_WORDS_RE='(?:科技感|科技风|未来感|科幻|赛博|数字感|数字科技|全息|霓虹|金属感|玻璃感|极简|写实|国潮|水墨|手绘|插画|电影感|杂志感|高级感|冷色|暖色|暗黑|3D|三维|复古|简约|明亮|深色)';
 function splitCoverRedraw(text){
   const s=String(text||'').trim();if(!s||!/标题/.test(s))return {title:'',rest:s};
   const quoted=/[“"'「『]([^”"'」』]{2,40})[”"'」』]/.exec(s);
@@ -460,6 +461,13 @@ export function studioRoutes({DATA,readBody,sendJson,sendFile,requireUser,curren
           const cover=coverLines(parsed.title);
           next={...d,draft:{...d.draft,cover},savedAt:new Date().toISOString()};
           redraw=parsed.rest;
+          await put(file(id),next);
+        }
+        // A single chat instruction may ask for a cover style change without a new title.
+        // Keep it in artDirection so coverBrief passes it to the image model on reprint.
+        if(redraw&&!/标题/.test(redraw)&&new RegExp(STYLE_WORDS_RE).test(redraw)){
+          const style=redraw.replace(/^[，,。；;\s]+|[，,。；;\s]+$/g,'').slice(0,360);
+          next={...next,draft:{...next.draft,artDirection:[next.draft.artDirection,style].filter(Boolean).join('；').slice(0,360)},savedAt:new Date().toISOString()};
           await put(file(id),next);
         }
         return answer(await launch(next,false,false,true,redraw),202);
