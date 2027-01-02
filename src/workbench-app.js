@@ -1013,25 +1013,30 @@
     },1350);
   }
   // Store only: MP4 and PNG are already compressed. UTF-8 filenames, small files, classic ZIP.
-  function packFiles(entries){
+  // CRC runs in chunks with a yield so a slow machine keeps responding while a pack is built.
+  async function packFiles(entries,onProgress){
     const utf=new TextEncoder(),local=[],directory=[];
     const table=Uint32Array.from({length:256},(_,x)=>{for(let j=0;j<8;j++)x=(x>>>1)^(x&1?0xedb88320:0);return x});
     const le=(...words)=>new Uint8Array(words.flatMap(([n,size])=>Array.from({length:size},(_,i)=>(n>>>(8*i))&255)));
     let offset=0,total=0;
-    for(const [name,data] of entries){
+    for(const [i,[name,data]] of entries.entries()){
       const file=utf.encode(name),bytes=typeof data==='string'?utf.encode(data):new Uint8Array(data);
       let crc=0xffffffff;
-      for(const x of bytes)crc=table[(crc^x)&255]^(crc>>>8);
+      for(let p=0;p<bytes.length;p++){
+        crc=table[(crc^bytes[p])&255]^(crc>>>8);
+        if((p&0x1ffff)===0x1ffff){onProgress?.(i,name);await new Promise(r=>setTimeout(r,0))}
+      }
       const fields=le([20,2],[2048,2],[0,2],[0,2],[33,2],[~crc,4],[bytes.length,4],[bytes.length,4],[file.length,2],[0,2]);
       local.push(le([0x04034b50,4]),fields,file,bytes);
       directory.push(le([0x02014b50,4],[20,2]),fields,le([0,2],[0,2],[0,2],[0,4],[offset,4]),file);
       offset+=30+file.length+bytes.length;total+=46+file.length;
+      onProgress?.(i+1,name);await new Promise(r=>setTimeout(r,0));
     }
     return new Blob([...local,...directory,le([0x06054b50,4],[0,4],[entries.length,2],[entries.length,2],[total,4],[offset,4],[0,2])],{type:'application/zip'});
   }
-  async function downloadSet(q){
+  async function downloadSet(q,onProgress){
     const d=q.draft,entries=[],path='/works/'+q.id+'/';
-    const add=async(name,route)=>entries.push([name,await (await fetchFile(path+route)).arrayBuffer()]);
+    const add=async(name,route)=>{onProgress?.('读取 '+name);entries.push([name,await (await fetchFile(path+route)).arrayBuffer()])};
     if(q.output==='video'||!q.output)await add('video.mp4','movie');
     if(q.coverVersion===q.version)await add('cover.png','cover');
     else entries.push(['封面待生成.txt',q.coverIssue||'请在作品页单独生成封面。']);
@@ -1046,7 +1051,9 @@
       const at=t=>{const ms=Math.round(t*1000),p=(n,l=2)=>String(n).padStart(l,'0');return p(Math.floor(ms/3600000))+':'+p(Math.floor(ms/60000)%60)+':'+p(Math.floor(ms/1000)%60)+','+p(ms%1000,3)};
       entries.push(['要点.srt',d.slides.map((s,i)=>{const a=miniSrt?i*3:1.2+i*3.4,b=miniSrt?a+3:1.2+(i+1)*3.4;return [i+1,at(a)+' --> '+at(b),s.punch||s.head].join('\n')}).join('\n\n')+'\n']);
     }
-    save(packFiles(entries),'孢子AI-v'+q.version+'.zip');
+    onProgress?.('压缩');
+    const blob=await packFiles(entries,(i,name)=>onProgress?.('压缩 '+Math.min(entries.length,i+1)+'/'+entries.length+' '+name));
+    save(blob,'孢子AI-v'+q.version+'.zip');
   }
   function resultSources(d){
     const p=d.provenance||{},found=p.found||[],refs=d.references||[];
@@ -1254,7 +1261,8 @@
         const btn=wb$('page').querySelector('[data-a="fastSet"]'),label=btn?btn.innerHTML:'';
         if(btn){btn.disabled=true;btn.textContent='正在打包…'}
         toast('正在打包，完成后会自动下载');
-        try{await downloadSet(q);toast('已开始下载')}
+        const progress=text=>{const b=wb$('page').querySelector('[data-a="fastSet"]');if(b)b.textContent='正在打包 · '+text};
+        try{await downloadSet(q,progress);toast('已开始下载')}
         catch(err){toast(err.message||'打包失败')}
         finally{q.packing=false;const b=wb$('page').querySelector('[data-a="fastSet"]');if(b){b.disabled=false;b.innerHTML=label}}
         return;
